@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: search-engine
+  datasource:
+    # 假定 MySQL 运行在本机默认端口 3306。
+    url: jdbc:mysql://localhost:3306/search_engine?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai
+    username: root
+    password: 123456
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+# MyBatis-Plus 的基础映射配置。
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+
+# Gitee 开放接口的连接配置。
+gitee:
+  api:
+    base-url: https://gitee.com/api/v5
+    page-size: 100
+    access-token: ${GITEE_ACCESS_TOKEN:}
