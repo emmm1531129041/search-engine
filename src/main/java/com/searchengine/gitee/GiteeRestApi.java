@@ -6,6 +6,7 @@ import com.searchengine.gitee.model.GiteeRepository;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -87,17 +88,35 @@ public class GiteeRestApi implements GiteeApi {
         requireText(owner, "仓库所有者名称不能为空");
         requireText(repository, "仓库名称不能为空");
 
-        JsonNode readme = restClient.get()
-                .uri(buildUri("/repos/" + owner + "/" + repository + "/readme", builder -> builder))
-                .accept(MediaType.APPLICATION_JSON)
-                .retrieve()
-                .body(JsonNode.class);
+        try {
+            JsonNode readme = restClient.get()
+                    .uri(buildUri("/repos/" + owner + "/" + repository + "/readme", builder -> builder))
+                    .accept(MediaType.APPLICATION_JSON)
+                    .retrieve()
+                    .body(JsonNode.class);
 
-        String content = readme == null ? "" : readme.path("content").asText("");
+            String content = readme == null ? "" : readme.path("content").asText("");
+            return createReadmeRepository(owner, repository,
+                    decodeReadme(content, readme == null ? "" : readme.path("encoding").asText()));
+        } catch (HttpClientErrorException.NotFound exception) {
+            // 仓库未创建 README 时使用空字符串，避免中断全量仓库同步。
+            return createReadmeRepository(owner, repository, "");
+        }
+    }
+
+    /**
+     * 创建包含 README 正文的仓库对象。
+     *
+     * @param owner 仓库所有者名称
+     * @param repository 仓库名称
+     * @param readme README 正文
+     * @return 仓库对象
+     */
+    private GiteeRepository createReadmeRepository(String owner, String repository, String readme) {
         return new GiteeRepository(
                 owner + "/" + repository,
                 "https://gitee.com/" + owner + "/" + repository,
-                decodeReadme(content, readme == null ? "" : readme.path("encoding").asText()),
+                readme,
                 null);
     }
 

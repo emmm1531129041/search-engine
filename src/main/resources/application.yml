@@ -13,6 +13,12 @@ mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
 
+# 仓库倒排索引的落盘与加载配置。
+search:
+  index:
+    file-path: data/repository-index.bin
+    io-buffer-size: 65536
+
 # Gitee 开放接口的连接配置。
 gitee:
   api:
