@@ -5,9 +5,6 @@ import com.huaban.analysis.jieba.JiebaSegmenter;
 import com.huaban.analysis.jieba.SegToken;
 import com.searchengine.repository.entity.RepositoryEntity;
 import com.searchengine.repository.mapper.RepositoryMapper;
-import jakarta.annotation.PostConstruct;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -51,9 +48,6 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     /** 特殊字符清洗规则，只保留 Unicode 字母和数字。 */
     private static final Pattern SPECIAL_CHARACTER_PATTERN = Pattern.compile("[^\\p{L}\\p{N}]+");
 
-    /** 日志记录器。 */
-    private static final Logger LOGGER = LoggerFactory.getLogger(RepositoryIndexServiceImpl.class);
-
     /** 仓库表数据访问接口。 */
     private final RepositoryMapper repositoryMapper;
 
@@ -75,21 +69,6 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     public RepositoryIndexServiceImpl(RepositoryMapper repositoryMapper, RepositoryIndexProperties properties) {
         this.repositoryMapper = repositoryMapper;
         this.properties = properties;
-    }
-
-    /**
-     * 应用启动时尝试加载已有索引，加载失败时保持空索引并记录原因。
-     */
-    @PostConstruct
-    public void initializeIndex() {
-        if (!Files.isRegularFile(resolveIndexPath())) {
-            return;
-        }
-        try {
-            loadIndex();
-        } catch (RuntimeException exception) {
-            LOGGER.warn("仓库倒排索引加载失败，将使用空索引，需重新构建索引", exception);
-        }
     }
 
     /**

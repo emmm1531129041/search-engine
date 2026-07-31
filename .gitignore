@@ -1,5 +1,7 @@
 target/
 data/*.bin
+python/.venv/
+python/__pycache__/
 .mvn/wrapper/maven-wrapper.jar
 .idea/
 *.iml

@@ -7,8 +7,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 仓库 Mapper 的数据库集成测试。
@@ -45,5 +48,39 @@ class RepositoryMapperIntegrationTests {
         assertEquals(repository.getRepositoryId(), savedRepository.getRepositoryId());
 
         System.out.println(repository.getId());
+    }
+
+    /**
+     * 验证批量查询结果严格保持传入主键的排列顺序。
+     */
+    @Test
+    void shouldSelectRepositoriesInTheSameOrderAsIds() {
+        RepositoryEntity firstRepository = insertRepository("codex/first-order-test");
+        RepositoryEntity secondRepository = insertRepository("codex/second-order-test");
+
+        List<RepositoryEntity> repositories = repositoryMapper.selectByIdsInOrder(
+                List.of(secondRepository.getId(), firstRepository.getId()));
+
+        assertEquals(2, repositories.size());
+        assertEquals(secondRepository.getId(), repositories.get(0).getId());
+        assertEquals(firstRepository.getId(), repositories.get(1).getId());
+        assertTrue(repositoryMapper.selectByIdsInOrder(List.of()).isEmpty(),
+                "空主键列表应返回空结果");
+    }
+
+    /**
+     * 插入一条用于顺序查询测试的仓库。
+     *
+     * @param fullName 仓库完整名称
+     * @return 已回填数据库主键的仓库
+     */
+    private RepositoryEntity insertRepository(String fullName) {
+        RepositoryEntity repository = new RepositoryEntity();
+        repository.setFullName(fullName);
+        repository.setHtmlUrl("https://gitee.com/" + fullName);
+        repository.setReadme("# Mapper 顺序查询测试");
+        repository.setRepositoryId(System.nanoTime());
+        repositoryMapper.insert(repository);
+        return repository;
     }
 }

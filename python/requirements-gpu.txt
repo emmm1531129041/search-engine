@@ -1,0 +1,4 @@
+# 本地 GPU 建索引环境。CUDA 轮子来自 PyTorch 官方仓库。
+-r requirements.txt
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
