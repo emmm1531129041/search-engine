@@ -51,7 +51,8 @@ class SearchControllerTests {
                 .andExpect(jsonPath("$[0].fullName").value("gou-xinjies/data-structure"))
                 .andExpect(jsonPath("$[0].htmlUrl")
                         .value("https://gitee.com/gou-xinjies/data-structure.git"))
-                .andExpect(jsonPath("$[0].readme").value("# java数据结构\r\n"))
+                .andExpect(jsonPath("$[0].readmeSnippet").value("# java数据结构"))
+                .andExpect(jsonPath("$[0].readme").doesNotExist())
                 .andExpect(jsonPath("$[0].repositoryId").value(37_305_308L));
 
         verify(indexService).search("数据结构");

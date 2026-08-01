@@ -28,6 +28,12 @@ public class GiteeRestApi implements GiteeApi {
     /** Gitee 接口配置。 */
     private final GiteeApiProperties properties;
 
+    /** 串行控制 Gitee 请求间隔，避免批量抓取时过快触发限流。 */
+    private final Object requestRateMonitor = new Object();
+
+    /** 上一次实际发出 HTTP 请求的单调时钟时间。 */
+    private long lastRequestNanos;
+
     /**
      * 创建 Gitee REST 客户端。
      *
@@ -89,6 +95,7 @@ public class GiteeRestApi implements GiteeApi {
         requireText(repository, "仓库名称不能为空");
 
         try {
+            waitForRequestSlot();
             JsonNode readme = restClient.get()
                     .uri(buildUri("/repos/" + owner + "/" + repository + "/readme", builder -> builder))
                     .accept(MediaType.APPLICATION_JSON)
@@ -147,13 +154,20 @@ public class GiteeRestApi implements GiteeApi {
      */
     private List<JsonNode> requestList(String path, int page,
                                        Function<UriComponentsBuilder, UriComponentsBuilder> uriCustomizer) {
-        JsonNode response = restClient.get()
-                .uri(buildUri(path, builder -> uriCustomizer.apply(builder)
-                        .queryParam("page", page)
-                        .queryParam("per_page", properties.getPageSize())))
-                .accept(MediaType.APPLICATION_JSON)
-                .retrieve()
-                .body(JsonNode.class);
+        waitForRequestSlot();
+        JsonNode response;
+        try {
+            response = restClient.get()
+                    .uri(buildUri(path, builder -> uriCustomizer.apply(builder)
+                            .queryParam("page", page)
+                            .queryParam("per_page", properties.getPageSize())))
+                    .accept(MediaType.APPLICATION_JSON)
+                    .retrieve()
+                    .body(JsonNode.class);
+        } catch (HttpClientErrorException.NotFound exception) {
+            // 用户接口找不到同名账号时返回空列表，使上层能够继续尝试组织接口。
+            return List.of();
+        }
 
         if (response == null || !response.isArray()) {
             return List.of();
@@ -162,6 +176,31 @@ public class GiteeRestApi implements GiteeApi {
         List<JsonNode> result = new ArrayList<>();
         response.forEach(result::add);
         return result;
+    }
+
+    /**
+     * 等待到下一个允许请求的时间点。批量任务当前是单线程，此处同步也能保护未来的并发调用。
+     */
+    private void waitForRequestSlot() {
+        long delayNanos = properties.getRequestDelayMs() * 1_000_000L;
+        if (delayNanos <= 0) {
+            return;
+        }
+
+        synchronized (requestRateMonitor) {
+            long remainingNanos = delayNanos - (System.nanoTime() - lastRequestNanos);
+            if (lastRequestNanos != 0 && remainingNanos > 0) {
+                try {
+                    long millis = remainingNanos / 1_000_000L;
+                    int nanos = (int) (remainingNanos % 1_000_000L);
+                    Thread.sleep(millis, nanos);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("等待 Gitee 请求限速间隔时被中断", exception);
+                }
+            }
+            lastRequestNanos = System.nanoTime();
+        }
     }
 
     /**

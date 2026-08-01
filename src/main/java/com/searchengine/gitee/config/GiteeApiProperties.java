@@ -17,6 +17,9 @@ public class GiteeApiProperties {
     /** 可选的 Gitee 访问令牌，用于访问需要授权的资源。 */
     private String accessToken;
 
+    /** 两次 Gitee HTTP 请求之间至少等待的毫秒数。 */
+    private long requestDelayMs = 200;
+
     /**
      * 获取接口根地址。
      *
@@ -69,5 +72,23 @@ public class GiteeApiProperties {
      */
     public void setAccessToken(String accessToken) {
         this.accessToken = accessToken;
+    }
+
+    /**
+     * 获取 Gitee 请求的最小间隔。
+     *
+     * @return 最小间隔毫秒数
+     */
+    public long getRequestDelayMs() {
+        return requestDelayMs;
+    }
+
+    /**
+     * 设置 Gitee 请求的最小间隔。
+     *
+     * @param requestDelayMs 最小间隔毫秒数
+     */
+    public void setRequestDelayMs(long requestDelayMs) {
+        this.requestDelayMs = Math.max(0, requestDelayMs);
     }
 }

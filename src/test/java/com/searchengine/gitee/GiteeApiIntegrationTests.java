@@ -10,6 +10,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
@@ -31,7 +32,8 @@ class GiteeApiIntegrationTests {
     void 应能搜索到Gitee用户() {
         requireAccessToken();
 
-        List<String> usernames = giteeApi.searchUsernames("gitee");
+        // 使用唯一性较高的账号名，仍验证真实分页接口，同时避免拉取关键词 gitee 的海量结果。
+        List<String> usernames = giteeApi.searchUsernames("fengoffer");
 
         assertFalse(usernames.isEmpty(), "Gitee 用户搜索结果不应为空");
         assertFalse(usernames.stream().anyMatch(String::isBlank), "用户名列表不应包含空值");
@@ -66,10 +68,21 @@ class GiteeApiIntegrationTests {
     void 应能获取Gitee组织的全部仓库() {
         requireAccessToken();
 
-        List<GiteeRepository> repositories = giteeApi.getOrganizationRepositories("gitee");
+        List<GiteeRepository> repositories = giteeApi.getOrganizationRepositories("dromara");
 
         assertFalse(repositories.isEmpty(), "Gitee 组织仓库列表不应为空");
         assertRepositoriesAreValid(repositories);
+    }
+
+    /**
+     * 验证组织名传给用户仓库接口时返回空列表，使同步服务可以继续回退到组织接口。
+     */
+    @Test
+    void shouldReturnEmptyForOrganizationOnUserEndpoint() {
+        requireAccessToken();
+
+        assertTrue(giteeApi.getUserRepositories("dromara").isEmpty());
+        assertFalse(giteeApi.getOrganizationRepositories("dromara").isEmpty());
     }
 
     /**
@@ -79,8 +92,7 @@ class GiteeApiIntegrationTests {
     void 应能获取仓库README() {
         requireAccessToken();
 
-        System.out.println("Token=" + System.getenv("GITEE_ACCESS_TOKEN"));
-        GiteeRepository repository = giteeApi.getRepositoryReadme("gitee", "go-gitee");
+        GiteeRepository repository = giteeApi.getRepositoryReadme("SnailClimb", "JavaGuide");
 
         assertNotNull(repository, "README 查询结果不应为空");
         assertFalse(repository.readme().isBlank(), "README 正文不应为空");

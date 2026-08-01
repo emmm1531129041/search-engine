@@ -40,7 +40,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     private static final int INDEX_MAGIC = 0x53454958;
 
     /** 当前二进制索引格式版本。 */
-    private static final int INDEX_VERSION = 1;
+    private static final int INDEX_VERSION = 2;
 
     /** 防止损坏文件声明过大的集合长度。 */
     private static final int MAX_COLLECTION_SIZE = 10_000_000;
@@ -54,6 +54,9 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     /** 索引文件配置。 */
     private final RepositoryIndexProperties properties;
 
+    /** 停用词过滤服务。 */
+    private final StopwordService stopwordService;
+
     /** 每个线程独立使用分词器，避免并发查询共享可变状态。 */
     private final ThreadLocal<JiebaSegmenter> segmenter = ThreadLocal.withInitial(JiebaSegmenter::new);
 
@@ -65,10 +68,15 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
      *
      * @param repositoryMapper 仓库表数据访问接口
      * @param properties 索引文件配置
+     * @param stopwordService 停用词过滤服务
      */
-    public RepositoryIndexServiceImpl(RepositoryMapper repositoryMapper, RepositoryIndexProperties properties) {
+    public RepositoryIndexServiceImpl(
+            RepositoryMapper repositoryMapper,
+            RepositoryIndexProperties properties,
+            StopwordService stopwordService) {
         this.repositoryMapper = repositoryMapper;
         this.properties = properties;
+        this.stopwordService = stopwordService;
     }
 
     /**
@@ -197,7 +205,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
         List<String> terms = new ArrayList<>();
         for (SegToken token : segmenter.get().process(cleanedText, JiebaSegmenter.SegMode.SEARCH)) {
             String term = token.word.trim().toLowerCase(Locale.ROOT);
-            if (StringUtils.hasText(term)) {
+            if (StringUtils.hasText(term) && !stopwordService.isStopword(term)) {
                 terms.add(term);
             }
         }

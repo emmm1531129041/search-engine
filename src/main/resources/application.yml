@@ -8,6 +8,15 @@ spring:
     password: 123456
     driver-class-name: com.mysql.cj.jdbc.Driver
 
+# Java HTTP 服务使用 8081，避免与本机 8080 的 Python 语义搜索服务冲突。
+server:
+  port: ${SERVER_PORT:8081}
+
+# Python 语义搜索服务地址。
+semantic:
+  search:
+    base-url: ${SEMANTIC_SEARCH_BASE_URL:http://localhost:8080}
+
 # MyBatis-Plus 的基础映射配置。
 mybatis-plus:
   configuration:
@@ -25,3 +34,12 @@ gitee:
     base-url: https://gitee.com/api/v5
     page-size: 100
     access-token: ${GITEE_ACCESS_TOKEN:}
+    request-delay-ms: ${GITEE_REQUEST_DELAY_MS:200}
+  batch:
+    enabled: ${GITEE_BATCH_ENABLED:false}
+    user-file: ${GITEE_BATCH_USER_FILE:config/gitee-users.txt}
+    progress-file: ${GITEE_BATCH_PROGRESS_FILE:data/gitee-sync-progress.txt}
+    max-retries: ${GITEE_BATCH_MAX_RETRIES:3}
+    retry-delay-ms: ${GITEE_BATCH_RETRY_DELAY_MS:5000}
+    user-delay-ms: ${GITEE_BATCH_USER_DELAY_MS:1000}
+    rebuild-java-index: ${GITEE_BATCH_REBUILD_JAVA_INDEX:true}

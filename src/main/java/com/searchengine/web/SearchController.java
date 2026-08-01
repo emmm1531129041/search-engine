@@ -1,7 +1,6 @@
 package com.searchengine.web;
 
 import com.searchengine.index.IndexService;
-import com.searchengine.repository.entity.RepositoryEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -35,7 +34,9 @@ public class SearchController {
      * @return 最多 1000 条仓库信息
      */
     @GetMapping
-    public List<RepositoryEntity> search(@RequestParam("query") String query) {
-        return indexService.search(query);
+    public List<RepositorySearchResponse> search(@RequestParam("query") String query) {
+        return indexService.search(query).stream()
+                .map(RepositorySearchResponse::from)
+                .toList();
     }
 }

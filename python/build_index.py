@@ -139,7 +139,14 @@ def write_document_mappings(
 ) -> None:
     """逐行保存向量 ID、数据库主键和仓库信息的映射。"""
     for offset, record in enumerate(records):
-        mapping = {"vector_id": first_vector_id + offset, **record}
+        # README 只参与向量计算，不重复写入映射文件；最终结果由 Java 根据数据库主键查询。
+        mapping = {
+            "vector_id": first_vector_id + offset,
+            "repository_db_id": record["repository_db_id"],
+            "repository_id": record["repository_id"],
+            "full_name": record["full_name"],
+            "html_url": record["html_url"],
+        }
         json.dump(mapping, output, ensure_ascii=False)
         output.write("\n")
 

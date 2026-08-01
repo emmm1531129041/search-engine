@@ -50,6 +50,10 @@ class RepositoryIndexServiceIntegrationTests {
         assertEquals(2, firstResults.get(0).frequency(), "首个文档的匹配词频应为 2");
         assertEquals(lowFrequencyRepository.getId(), firstResults.get(1).documentId(),
                 "词频较低的文档应排在后面");
+        assertTrue(repositoryIndexService.search("的 和 是").isEmpty(),
+                "只包含停用词的查询不应匹配任何文档");
+        assertEquals(firstResults, repositoryIndexService.search("的 codexterm 和"),
+                "查询中的停用词不应改变有效关键词的搜索结果");
 
         repositoryIndexService.loadIndex();
         assertEquals(firstResults, repositoryIndexService.search("codexterm!!!"),

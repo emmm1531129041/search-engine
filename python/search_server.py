@@ -35,7 +35,7 @@ class SearchHit(BaseModel):
     full_name: str = Field(description="仓库完整名称")
     html_url: str = Field(description="仓库网页地址")
     score: float = Field(description="查询与 README 的余弦相似度")
-    readme: str = Field(description="匹配的 README 文档")
+    readme: str | None = Field(default=None, description="兼容旧索引的 README 文档")
 
 
 class SearchResponse(BaseModel):
@@ -54,6 +54,13 @@ class HealthResponse(BaseModel):
     dimension: int
     model_path: str
     index_path: str
+
+
+class SemanticSearchHit(BaseModel):
+    """提供给 Java 服务的精简语义搜索结果。"""
+
+    id: int = Field(description="repository 表的数据库主键")
+    score: float = Field(description="语义相似度分数")
 
 
 class DocumentSearchEngine:
@@ -122,7 +129,7 @@ class DocumentSearchEngine:
                     full_name=str(document["full_name"]),
                     html_url=str(document["html_url"]),
                     score=float(score),
-                    readme=str(document["readme"]),
+                    readme=(str(document["readme"]) if document.get("readme") is not None else None),
                 )
             )
         return SearchResponse(query=normalized_query, total=len(results), results=results)
@@ -153,7 +160,7 @@ class DocumentSearchEngine:
                 raise ValueError(f"README 映射包含非法 vector_id: {vector_id}")
             if documents[vector_id] is not None:
                 raise ValueError(f"README 映射包含重复 vector_id: {vector_id}")
-            required_fields = {"repository_db_id", "full_name", "html_url", "readme"}
+            required_fields = {"repository_db_id", "full_name", "html_url"}
             if not required_fields.issubset(record):
                 raise ValueError(f"vector_id={vector_id} 的仓库映射字段不完整")
             documents[vector_id] = record
@@ -210,6 +217,22 @@ app = FastAPI(
 def get_search_engine(request: Request) -> DocumentSearchEngine:
     """从应用状态获取已经加载的搜索引擎。"""
     return request.app.state.search_engine
+
+
+@app.get("/", response_model=list[SemanticSearchHit])
+def search_for_java(
+    request: Request,
+    q: str = Query(min_length=1, description="Java 服务传入的搜索关键词"),
+) -> list[SemanticSearchHit]:
+    """按照语义相关度返回数据库仓库主键和分数。"""
+    try:
+        response = get_search_engine(request).search(q, 1_000)
+        return [
+            SemanticSearchHit(id=result.repository_db_id, score=result.score)
+            for result in response.results
+        ]
+    except ValueError as exception:
+        raise HTTPException(status_code=422, detail=str(exception)) from exception
 
 
 @app.get("/health", response_model=HealthResponse)

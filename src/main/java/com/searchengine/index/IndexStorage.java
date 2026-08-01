@@ -7,7 +7,6 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
 import java.io.UncheckedIOException;
-import java.nio.file.NoSuchFileException;
 
 /**
  * 倒排索引存储入口，负责在 Java 服务启动期间将索引文件预加载到内存。
@@ -48,23 +47,10 @@ public class IndexStorage implements ApplicationRunner {
             repositoryIndexService.loadIndex();
             LOGGER.info("仓库倒排索引已预加载到内存");
         } catch (UncheckedIOException exception) {
-            if (!isMissingIndexFile(exception)) {
-                throw exception;
-            }
-
+            LOGGER.warn("索引文件不存在、损坏或版本过旧，将从数据库重新构建", exception);
             int documentCount = repositoryIndexService.rebuildIndex();
             repositoryIndexService.loadIndex();
-            LOGGER.info("未找到索引文件，已从数据库构建并预加载，文档数量：{}", documentCount);
+            LOGGER.info("仓库倒排索引已重新构建并预加载，文档数量：{}", documentCount);
         }
-    }
-
-    /**
-     * 判断索引读取失败是否由文件不存在导致。
-     *
-     * @param exception 索引读取异常
-     * @return 是否缺少索引文件
-     */
-    private boolean isMissingIndexFile(UncheckedIOException exception) {
-        return exception.getCause() instanceof NoSuchFileException;
     }
 }

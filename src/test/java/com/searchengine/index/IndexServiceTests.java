@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -19,30 +18,39 @@ import static org.mockito.Mockito.when;
 class IndexServiceTests {
 
     /**
-     * 验证搜索结果不会超过 1000 条，并保持底层索引的排序。
+     * 验证只使用前 1000 个倒排索引 ID，并按照语义结果顺序取交集。
      */
     @Test
-    void shouldReturnAtMostOneThousandRepositoriesInIndexOrder() {
+    void shouldIntersectIndexAndSemanticIdsInSemanticOrder() {
         RepositoryIndexService repositoryIndexService = mock(RepositoryIndexService.class);
         RepositoryMapper repositoryMapper = mock(RepositoryMapper.class);
-        IndexService indexService = new IndexService(repositoryIndexService, repositoryMapper);
+        SemanticSearchClient semanticSearchClient = mock(SemanticSearchClient.class);
+        IndexService indexService = new IndexService(
+                repositoryIndexService, repositoryMapper, semanticSearchClient);
 
         List<RepositorySearchResult> indexResults = LongStream.rangeClosed(1, 1_005)
                 .mapToObj(id -> new RepositorySearchResult(id, 1, 1))
                 .toList();
-        List<RepositoryEntity> repositories = LongStream.rangeClosed(1, 1_000)
-                .mapToObj(IndexServiceTests::createRepository)
-                .toList();
+        List<SemanticSearchResult> semanticResults = List.of(
+                new SemanticSearchResult(1_002L, 0.99),
+                new SemanticSearchResult(3L, 0.88),
+                new SemanticSearchResult(1_001L, 0.77),
+                new SemanticSearchResult(2L, 0.66),
+                new SemanticSearchResult(3L, 0.55));
+        List<RepositoryEntity> repositories = List.of(createRepository(3), createRepository(2));
 
         when(repositoryIndexService.search("数据结构")).thenReturn(indexResults);
-        when(repositoryMapper.selectByIdsInOrder(anyList())).thenReturn(repositories);
+        when(semanticSearchClient.search("数据结构")).thenReturn(semanticResults);
+        when(repositoryMapper.selectByIdsInOrder(List.of(3L, 2L))).thenReturn(repositories);
 
         List<RepositoryEntity> result = indexService.search("数据结构");
 
-        assertEquals(IndexService.MAX_RESULT_COUNT, result.size());
-        assertEquals(1L, result.get(0).getId());
-        assertEquals(1_000L, result.get(result.size() - 1).getId());
+        assertEquals(2, result.size());
+        assertEquals(3L, result.get(0).getId());
+        assertEquals(2L, result.get(1).getId());
         verify(repositoryIndexService).search("数据结构");
+        verify(semanticSearchClient).search("数据结构");
+        verify(repositoryMapper).selectByIdsInOrder(List.of(3L, 2L));
     }
 
     /**

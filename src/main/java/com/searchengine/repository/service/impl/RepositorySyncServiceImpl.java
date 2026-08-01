@@ -1,6 +1,7 @@
 package com.searchengine.repository.service.impl;
 
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.searchengine.gitee.GiteeApi;
 import com.searchengine.gitee.model.GiteeRepository;
 import com.searchengine.repository.entity.RepositoryEntity;
@@ -11,7 +12,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Gitee 仓库同步服务的默认实现。
@@ -21,16 +24,24 @@ public class RepositorySyncServiceImpl
         extends ServiceImpl<RepositoryMapper, RepositoryEntity>
         implements RepositorySyncService {
 
+    /** 单条批量 SQL 最多包含的仓库数，避免大量 README 超过 MySQL 报文限制。 */
+    private static final int UPSERT_BATCH_SIZE = 50;
+
     /** Gitee 接口客户端。 */
     private final GiteeApi giteeApi;
+
+    /** 仓库数据访问接口。 */
+    private final RepositoryMapper repositoryMapper;
 
     /**
      * 创建仓库同步服务。
      *
      * @param giteeApi Gitee 接口客户端
+     * @param repositoryMapper 仓库数据访问接口
      */
-    public RepositorySyncServiceImpl(GiteeApi giteeApi) {
+    public RepositorySyncServiceImpl(GiteeApi giteeApi, RepositoryMapper repositoryMapper) {
         this.giteeApi = giteeApi;
+        this.repositoryMapper = repositoryMapper;
     }
 
     /**
@@ -52,17 +63,47 @@ public class RepositorySyncServiceImpl
         // 使用普通循环顺序获取 README，整个处理过程不会创建额外线程。
         List<RepositoryEntity> entities = new ArrayList<>(repositories.size());
         for (GiteeRepository repository : repositories) {
+            if (repository.repositoryId() == null) {
+                throw new IllegalStateException("Gitee 仓库缺少 repositoryId: " + repository.fullName());
+            }
             String repositoryName = extractRepositoryName(repository.fullName());
-            GiteeRepository readmeRepository = giteeApi.getRepositoryReadme(username, repositoryName);
+            String owner = extractRepositoryOwner(repository.fullName(), username);
+            GiteeRepository readmeRepository = giteeApi.getRepositoryReadme(owner, repositoryName);
             String readme = readmeRepository == null ? null : readmeRepository.readme();
             entities.add(toEntity(repository, readme));
         }
 
-        // 没有仓库时不执行空批次写入。
-        if (!entities.isEmpty()) {
-            saveBatch(entities);
+        if (entities.isEmpty()) {
+            return List.of();
         }
-        return entities;
+
+        // Gitee 返回重复条目时只保留最后一条，避免单批次触发唯一键冲突。
+        Map<Long, RepositoryEntity> uniqueRepositories = new LinkedHashMap<>();
+        entities.forEach(entity -> uniqueRepositories.put(entity.getRepositoryId(), entity));
+        List<RepositoryEntity> repositoriesToSave = new ArrayList<>(uniqueRepositories.values());
+        for (int start = 0; start < repositoriesToSave.size(); start += UPSERT_BATCH_SIZE) {
+            int end = Math.min(start + UPSERT_BATCH_SIZE, repositoriesToSave.size());
+            repositoryMapper.upsertBatch(repositoriesToSave.subList(start, end));
+        }
+
+        // upsert 不依赖批量自增主键回填，统一按照 repositoryId 重新查询持久化结果。
+        List<Long> repositoryIds = repositoriesToSave.stream()
+                .map(RepositoryEntity::getRepositoryId)
+                .toList();
+        Map<Long, RepositoryEntity> savedRepositories = new LinkedHashMap<>();
+        repositoryMapper.selectList(Wrappers.<RepositoryEntity>lambdaQuery()
+                        .in(RepositoryEntity::getRepositoryId, repositoryIds))
+                .forEach(repository -> savedRepositories.put(repository.getRepositoryId(), repository));
+
+        return repositoryIds.stream()
+                .map(repositoryId -> {
+                    RepositoryEntity savedRepository = savedRepositories.get(repositoryId);
+                    if (savedRepository == null) {
+                        throw new IllegalStateException("仓库保存后无法查询: repositoryId=" + repositoryId);
+                    }
+                    return savedRepository;
+                })
+                .toList();
     }
 
     /**
@@ -77,6 +118,21 @@ public class RepositorySyncServiceImpl
         }
         int separatorIndex = fullName.lastIndexOf('/');
         return separatorIndex >= 0 ? fullName.substring(separatorIndex + 1) : fullName;
+    }
+
+    /**
+     * 从仓库完整名称中提取所有者；名称不包含所有者时使用同步入参作为回退。
+     *
+     * @param fullName 仓库完整名称
+     * @param fallbackOwner 回退所有者名称
+     * @return 仓库所有者
+     */
+    private String extractRepositoryOwner(String fullName, String fallbackOwner) {
+        if (!StringUtils.hasText(fullName)) {
+            return fallbackOwner;
+        }
+        int separatorIndex = fullName.indexOf('/');
+        return separatorIndex > 0 ? fullName.substring(0, separatorIndex) : fallbackOwner;
     }
 
     /**

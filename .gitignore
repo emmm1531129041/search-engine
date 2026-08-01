@@ -1,5 +1,9 @@
 target/
 data/*.bin
+data/gitee-sync-progress.txt
+data/search-engine-processes.json
+data/logs/
+config/gitee-users.txt
 python/.venv/
 python/__pycache__/
 .mvn/wrapper/maven-wrapper.jar

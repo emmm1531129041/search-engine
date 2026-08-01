@@ -47,7 +47,6 @@ class RepositoryMapperIntegrationTests {
         assertEquals(repository.getReadme(), savedRepository.getReadme());
         assertEquals(repository.getRepositoryId(), savedRepository.getRepositoryId());
 
-        System.out.println(repository.getId());
     }
 
     /**
@@ -69,6 +68,30 @@ class RepositoryMapperIntegrationTests {
     }
 
     /**
+     * 验证相同 Gitee repositoryId 重复写入时更新原记录而不会产生重复行。
+     */
+    @Test
+    void shouldUpsertRepositoryByGiteeRepositoryId() {
+        long repositoryId = System.nanoTime();
+        RepositoryEntity original = createRepository(
+                "codex/upsert-original", repositoryId, "# 原始 README");
+        repositoryMapper.upsertBatch(List.of(original));
+
+        RepositoryEntity updated = createRepository(
+                "codex/upsert-updated", repositoryId, "# 更新后的 README");
+        updated.setHtmlUrl("https://gitee.com/codex/upsert-updated");
+        repositoryMapper.upsertBatch(List.of(updated));
+
+        List<RepositoryEntity> repositories = repositoryMapper.selectList(
+                com.baomidou.mybatisplus.core.toolkit.Wrappers.<RepositoryEntity>lambdaQuery()
+                        .eq(RepositoryEntity::getRepositoryId, repositoryId));
+
+        assertEquals(1, repositories.size(), "相同 repositoryId 只能保留一条记录");
+        assertEquals("codex/upsert-updated", repositories.get(0).getFullName());
+        assertEquals("# 更新后的 README", repositories.get(0).getReadme());
+    }
+
+    /**
      * 插入一条用于顺序查询测试的仓库。
      *
      * @param fullName 仓库完整名称
@@ -81,6 +104,18 @@ class RepositoryMapperIntegrationTests {
         repository.setReadme("# Mapper 顺序查询测试");
         repository.setRepositoryId(System.nanoTime());
         repositoryMapper.insert(repository);
+        return repository;
+    }
+
+    /**
+     * 创建用于 upsert 测试的仓库对象。
+     */
+    private RepositoryEntity createRepository(String fullName, long repositoryId, String readme) {
+        RepositoryEntity repository = new RepositoryEntity();
+        repository.setFullName(fullName);
+        repository.setHtmlUrl("https://gitee.com/" + fullName);
+        repository.setReadme(readme);
+        repository.setRepositoryId(repositoryId);
         return repository;
     }
 }

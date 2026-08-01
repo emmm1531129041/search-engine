@@ -1,0 +1,53 @@
+# search-engine
+
+一个用于检索 Gitee 仓库 README 的搜索服务。Java 服务负责数据同步、倒排索引和结果融合，Python 服务负责文本向量与 FAISS 语义检索，`front` 是网页端。
+
+## 本地服务
+
+- MySQL：`localhost:3306/search_engine`
+- Python 语义服务：`http://localhost:8080`
+- Java 搜索服务：`http://localhost:8081`
+- 前端：`http://localhost:3000`
+
+### Windows 一键启动与停止
+
+在项目根目录的 PowerShell 中执行：
+
+```powershell
+.\start-all.ps1
+.\stop-all.ps1
+```
+
+如果系统执行策略阻止脚本，可以仅对当前这次命令使用：
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\start-all.ps1
+powershell.exe -ExecutionPolicy Bypass -File .\stop-all.ps1
+```
+
+脚本会分别管理前端 3000、Python 8080 和 Java 8081 端口，运行日志保存在 `data/logs`。该脚本适用于 Windows；Linux 服务器应使用 systemd 或 Docker Compose，并使用 Nginx 托管前端构建产物。
+
+## 批量同步 Gitee 用户
+
+批量任务默认关闭，不会影响日常启动。先把 `config/gitee-users.example.txt` 复制为 `config/gitee-users.txt`，每行填写一个 Gitee 用户名或组织名。访问令牌只通过环境变量提供，不要写入代码或提交到 Git。
+
+```powershell
+$env:GITEE_ACCESS_TOKEN="替换成新令牌"
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--gitee.batch.enabled=true"
+```
+
+任务按清单顺序单线程执行，默认限制 Gitee 请求频率；单用户失败会重试 3 次。每个成功用户立即记录到 `data/gitee-sync-progress.txt`，再次启动会跳过已完成用户。数据库写入按 Gitee `repositoryId` 更新或新增，因此重复执行不会产生重复仓库。
+
+本轮存在新增用户时，任务结束会自动重建并热更新 Java 倒排索引。失败用户处理完后会使本次启动明确报错，可以修复网络或令牌后用相同命令继续。
+
+## 生成 Python 向量索引
+
+数据库批量同步和 Java 索引完成后，再单独执行一次向量生成。拥有 NVIDIA CUDA 环境时使用 GPU：
+
+```powershell
+.\python\.venv\Scripts\python.exe .\python\build_index.py --device cuda
+```
+
+没有 CUDA 时把 `cuda` 改为 `cpu`。向量生成完成后重启 Python 服务，使它加载新的索引文件。
+
+建议先用 20 个用户验证数据质量和耗时，再扩大到 100，最后扩大到 500；这一步是在已有模型上生成向量与 FAISS 索引，并不是从零训练语言模型。

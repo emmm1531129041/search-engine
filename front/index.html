@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="使用关键词和语义分析检索 Gitee 代码仓库" />
+    <title>CodeFinder · 代码仓库搜索</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="CodeFinder 首页">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>CodeFinder</span>
+      </a>
+      <nav aria-label="主导航">
+        <a class="active" href="#search">发现仓库</a>
+        <a href="#about">搜索说明</a>
+      </nav>
+      <span class="service-status"><i></i> 搜索服务</span>
+    </header>
+
+    <main>
+      <section id="search" class="hero">
+        <div class="hero-inner">
+          <div class="hero-copy">
+            <p class="eyebrow">EXPLORE OPEN SOURCE</p>
+            <h1>找到值得投入的 <em>代码与灵感</em></h1>
+            <p>检索 Gitee 仓库 README，让关键词与语义搜索共同发现答案。</p>
+          </div>
+
+          <form id="search-form" class="search-box">
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <label class="visually-hidden" for="query-input">搜索关键词</label>
+            <input
+              id="query-input"
+              name="query"
+              type="search"
+              placeholder="搜索仓库、技术或关键词"
+              autocomplete="off"
+              maxlength="200"
+              required
+            />
+            <kbd>Enter</kbd>
+            <button id="search-button" type="submit">
+              <span class="button-text">搜索</span>
+              <span class="button-loader" aria-hidden="true"></span>
+            </button>
+          </form>
+
+          <div class="popular">
+            <span>试试：</span>
+            <button type="button" data-query="数据结构">数据结构</button>
+            <button type="button" data-query="Spring Boot">Spring Boot</button>
+            <button type="button" data-query="搜索引擎">搜索引擎</button>
+            <button type="button" data-query="权限管理">权限管理</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="feedback" class="feedback" aria-live="polite"></section>
+
+      <section id="result-section" class="layout" hidden>
+        <aside id="about" class="search-aside">
+          <div class="aside-heading">
+            <p>SEARCH OVERVIEW</p>
+            <h2>搜索概览</h2>
+          </div>
+
+          <div class="total-card">
+            <span>匹配结果</span>
+            <strong id="result-count">0</strong>
+            <small>个相关仓库</small>
+          </div>
+
+          <div class="word-panel">
+            <h3>结巴分词</h3>
+            <div id="keyword-list" class="keyword-list"></div>
+          </div>
+
+          <div class="tip-card">
+            <span aria-hidden="true">✦</span>
+            <p>红色文字是 README 中命中的分词结果。输入多个关键词可以获得更精确的仓库。</p>
+          </div>
+        </aside>
+
+        <div class="content">
+          <div class="result-head">
+            <div>
+              <p class="result-label"><strong id="result-query"></strong> 的搜索结果</p>
+              <p id="result-description" class="result-description"></p>
+            </div>
+            <p id="page-status" class="page-status"></p>
+          </div>
+
+          <div id="result-list" class="repo-list"></div>
+          <nav id="pagination" class="pagination" aria-label="搜索结果分页"></nav>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>© 2026 CodeFinder</span>
+      <span>关键词检索</span>
+      <span>语义搜索</span>
+      <span>Gitee 仓库</span>
+    </footer>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
