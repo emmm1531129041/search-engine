@@ -77,13 +77,27 @@ public class RepositorySyncServiceImpl
             return List.of();
         }
 
-        // Gitee 返回重复条目时只保留最后一条，避免单批次触发唯一键冲突。
+        // 根据repositoryId去重的Map
         Map<Long, RepositoryEntity> uniqueRepositories = new LinkedHashMap<>();
-        entities.forEach(entity -> uniqueRepositories.put(entity.getRepositoryId(), entity));
-        List<RepositoryEntity> repositoriesToSave = new ArrayList<>(uniqueRepositories.values());
-        for (int start = 0; start < repositoriesToSave.size(); start += UPSERT_BATCH_SIZE) {
-            int end = Math.min(start + UPSERT_BATCH_SIZE, repositoriesToSave.size());
-            repositoryMapper.upsertBatch(repositoriesToSave.subList(start, end));
+        entities.forEach(entity ->
+                uniqueRepositories.put(
+                        entity.getRepositoryId(),
+                        entity)
+        );
+        // 保存的去重后列表
+        List<RepositoryEntity> repositoriesToSave =
+                new ArrayList<>(
+                        uniqueRepositories.values());
+
+        for (int start = 0;
+             start < repositoriesToSave.size();
+             start += UPSERT_BATCH_SIZE) {
+            int end = Math.min(
+                    start + UPSERT_BATCH_SIZE,
+                    repositoriesToSave.size());
+
+            repositoryMapper.upsertBatch(
+                    repositoriesToSave.subList(start, end));
         }
 
         // upsert 不依赖批量自增主键回填，统一按照 repositoryId 重新查询持久化结果。
