@@ -100,11 +100,17 @@ public class RepositorySyncServiceImpl
                     repositoriesToSave.subList(start, end));
         }
 
-        // upsert 不依赖批量自增主键回填，统一按照 repositoryId 重新查询持久化结果。
+        //  从待保存List中提取repositoryId
+        //→ 使用IN查询数据库
+        //→ 获得带有本地id的完整Entity
+        //→ 放入Map方便按repositoryId查找
+        //→ 按原repositoryIds顺序重新组成List
+        //→ 返回结果
         List<Long> repositoryIds = repositoriesToSave.stream()
                 .map(RepositoryEntity::getRepositoryId)
                 .toList();
         Map<Long, RepositoryEntity> savedRepositories = new LinkedHashMap<>();
+
         repositoryMapper.selectList(Wrappers.<RepositoryEntity>lambdaQuery()
                         .in(RepositoryEntity::getRepositoryId, repositoryIds))
                 .forEach(repository -> savedRepositories.put(repository.getRepositoryId(), repository));

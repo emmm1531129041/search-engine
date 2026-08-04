@@ -11,7 +11,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 @TableName("repository")
 public class RepositoryEntity {
 
-    /** 数据库自增主键。 */
+    /** 本地数据库自增主键。 */
     @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 
