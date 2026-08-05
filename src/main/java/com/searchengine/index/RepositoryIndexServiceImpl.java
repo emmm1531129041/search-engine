@@ -90,6 +90,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
                         .isNotNull(RepositoryEntity::getReadme));
 
         Map<String, Map<Long, Integer>> termFrequencies = new HashMap<>();
+
         int indexedDocumentCount = 0;
         for (RepositoryEntity repository : repositories) {
             if (repository.getId() == null || !StringUtils.hasText(repository.getReadme())) {

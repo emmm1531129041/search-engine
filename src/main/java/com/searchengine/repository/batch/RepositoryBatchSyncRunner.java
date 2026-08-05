@@ -54,8 +54,12 @@ public class RepositoryBatchSyncRunner implements ApplicationRunner {
             return;
         }
 
-        Path userFile = Path.of(properties.getUserFile()).toAbsolutePath().normalize();
-        Path progressFile = Path.of(properties.getProgressFile()).toAbsolutePath().normalize();
+        Path userFile = Path.of(properties.getUserFile())
+                .toAbsolutePath()
+                .normalize();
+        Path progressFile = Path.of(properties.getProgressFile())
+                .toAbsolutePath()
+                .normalize();
         LinkedHashSet<String> users = readEntries(userFile, true);
         Set<String> completedUsers = readEntries(progressFile, false);
         List<String> failedUsers = new ArrayList<>();
