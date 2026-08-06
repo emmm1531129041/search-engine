@@ -220,7 +220,8 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
      * @return 只读倒排索引
      */
     private Map<String, List<Posting>> freezeIndex(Map<String, Map<Long, Integer>> termFrequencies) {
-        Map<String, List<Posting>> index = new HashMap<>(hashMapCapacity(termFrequencies.size()));
+        Map<String, List<Posting>> index = new HashMap<>(hashMapCapacity
+                (termFrequencies.size()));
         termFrequencies.forEach((term, frequencies) -> {
             List<Posting> postings = frequencies.entrySet().stream()
                     .map(entry -> new Posting(entry.getKey(), entry.getValue()))
