@@ -55,10 +55,12 @@ public class IndexService {
         }
 
         // 先取倒排索引的前 1000 个文档 ID，作为关键词搜索候选集。
-        List<Long> indexIds = repositoryIndexService.search(query).stream()
-                .limit(MAX_RESULT_COUNT)
-                .map(RepositorySearchResult::documentId)
-                .toList();
+        List<Long> indexIds =
+                repositoryIndexService.search(query)
+                        .stream()
+                        .limit(MAX_RESULT_COUNT)
+                        .map(RepositorySearchResult::documentId)
+                        .toList();
 
         // Python 返回顺序即语义相关度顺序，只提取数据库仓库主键。
         List<Long> semanticIds = semanticSearchClient.search(query).stream()
