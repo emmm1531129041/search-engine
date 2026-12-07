@@ -1,6 +1,21 @@
-# search-engine
+# Gitee 仓库 README 搜索引擎
 
-一个用于检索 Gitee 仓库 README 的搜索服务。Java 服务负责数据同步、倒排索引和结果融合，Python 服务负责文本向量与 FAISS 语义检索，`front` 是网页端。
+**搜的是仓库 README，不是源码。** 输入关键词或自然语言描述，查找内容相关的 Gitee 仓库。Java 负责数据同步、关键词检索与结果整合，Python / FAISS 负责语义检索。
+
+`Java` · `Spring Boot` · `Python` · `FAISS` · `MySQL`
+
+![检索流程：Java 倒排索引与 Python FAISS 分别检索，取交集、去重并保留语义顺序](docs/assets/search-flow.svg)
+
+## 实现亮点
+
+- **双路召回**：Java 倒排索引取前 1,000 条关键词候选；Python / FAISS 返回语义相关候选。
+- **结果整合**：按仓库 ID 取两路交集并去重，保留 FAISS 返回的语义顺序，再从 MySQL 查出详情。交集为空时返回空结果，没有额外的重排模型。
+- **批量同步**：以 Gitee 仓库 ID 更新或新增数据，支持失败重试与断点续跑；同步到新增用户数据后，Java 倒排索引自动重建并热更新。FAISS 向量索引单独构建。
+
+## 源码入口
+
+- [Java 检索与结果整合](src/main/java/com/searchengine/index/IndexService.java)
+- [Python 向量索引构建](python/build_index.py)
 
 ## 本地服务
 
