@@ -1,23 +1,23 @@
-# Gitee 仓库 README 搜索引擎
+# 🔎 Gitee 仓库 README 搜索引擎
 
-**搜的是仓库 README，不是源码。** 输入关键词或自然语言描述，查找内容相关的 Gitee 仓库。Java 负责数据同步、关键词检索与结果整合，Python / FAISS 负责语义检索。
+> **搜的是仓库 README，不是源码。** 输入关键词或自然语言描述，查找内容相关的 Gitee 仓库。Java 负责数据同步、关键词检索与结果整合，Python / FAISS 负责语义检索。
 
 `Java` · `Spring Boot` · `Python` · `FAISS` · `MySQL`
 
 ![检索流程：Java 倒排索引与 Python FAISS 分别检索，取交集、去重并保留语义顺序](docs/assets/search-flow.svg)
 
-## 实现亮点
+## ✨ 实现亮点
 
-- **双路召回**：Java 倒排索引取前 1,000 条关键词候选；Python / FAISS 返回语义相关候选。
-- **结果整合**：按仓库 ID 取两路交集并去重，保留 FAISS 返回的语义顺序，再从 MySQL 查出详情。交集为空时返回空结果，没有额外的重排模型。
-- **批量同步**：以 Gitee 仓库 ID 更新或新增数据，支持失败重试与断点续跑；同步到新增用户数据后，Java 倒排索引自动重建并热更新。FAISS 向量索引单独构建。
+- 🔍 **双路召回**：Java 倒排索引取前 1,000 条关键词候选；Python / FAISS 返回语义相关候选。
+- 🧩 **结果整合**：按仓库 ID 取两路交集并去重，保留 FAISS 返回的语义顺序，再从 MySQL 查出详情。交集为空时返回空结果，没有额外的重排模型。
+- 🔄 **批量同步**：以 Gitee 仓库 ID 更新或新增数据，支持失败重试与断点续跑；同步到新增用户数据后，Java 倒排索引自动重建并热更新。FAISS 向量索引单独构建。
 
-## 源码入口
+## 📂 源码入口
 
 - [Java 检索与结果整合](src/main/java/com/searchengine/index/IndexService.java)
 - [Python 向量索引构建](python/build_index.py)
 
-## 本地服务
+## 🚀 本地服务
 
 - MySQL：`localhost:3306/search_engine`
 - Python 语义服务：`http://localhost:8080`
@@ -42,7 +42,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\stop-all.ps1
 
 脚本会分别管理前端 3000、Python 8080 和 Java 8081 端口，运行日志保存在 `data/logs`。该脚本适用于 Windows；Linux 服务器应使用 systemd 或 Docker Compose，并使用 Nginx 托管前端构建产物。
 
-## 批量同步 Gitee 用户
+## 🔄 批量同步 Gitee 用户
 
 批量任务默认关闭，不会影响日常启动。先把 `config/gitee-users.example.txt` 复制为 `config/gitee-users.txt`，每行填写一个 Gitee 用户名或组织名。访问令牌只通过环境变量提供，不要写入代码或提交到 Git。
 
@@ -55,7 +55,7 @@ $env:GITEE_ACCESS_TOKEN="替换成新令牌"
 
 本轮存在新增用户时，任务结束会自动重建并热更新 Java 倒排索引。失败用户处理完后会使本次启动明确报错，可以修复网络或令牌后用相同命令继续。
 
-## 生成 Python 向量索引
+## 📦 生成 Python 向量索引
 
 数据库批量同步和 Java 索引完成后，再单独执行一次向量生成。拥有 NVIDIA CUDA 环境时使用 GPU：
 
