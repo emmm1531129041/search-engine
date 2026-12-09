@@ -17,11 +17,16 @@ import java.io.UncheckedIOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -40,7 +45,10 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     private static final int INDEX_MAGIC = 0x53454958;
 
     /** 当前二进制索引格式版本。 */
-    private static final int INDEX_VERSION = 2;
+    private static final int INDEX_VERSION = 3;
+
+    /** 跨 Java 与 Python 共享的 README 语料指纹算法版本。 */
+    private static final String CORPUS_FINGERPRINT_PREFIX = "repository-readme-corpus-v1\\0";
 
     /** 防止损坏文件声明过大的集合长度。 */
     private static final int MAX_COLLECTION_SIZE = 10_000_000;
@@ -63,8 +71,8 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     /** 每个线程独立使用分词器，避免并发查询共享可变状态。 */
     private final ThreadLocal<JiebaSegmenter> segmenter = ThreadLocal.withInitial(JiebaSegmenter::new);
 
-    /** 当前只读内存索引，重建或加载完成后一次性替换引用。 */
-    private volatile Map<String, List<Posting>> inMemoryIndex = Map.of();
+    /** 当前只读索引及其元数据作为一个快照发布，避免并发读取到不同版本。 */
+    private volatile IndexSnapshot inMemorySnapshot = new IndexSnapshot(Map.of(), 0, "");
 
     /**
      * 创建仓库倒排索引服务。
@@ -90,6 +98,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
         // 按主键升序进行 keyset pagination，避免一次性把全部 README 正文加载到内存。
         // 每个文档先统计自身词频，再追加到对应倒排链；由于主键递增，Posting 天然有序。
         Map<String, List<Posting>> mutableIndex = new HashMap<>();
+        MessageDigest corpusDigest = newCorpusDigest();
         Long lastDocumentId = null;
         int indexedDocumentCount = 0;
 
@@ -114,12 +123,14 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
                     throw new IllegalStateException("仓库记录缺少数据库主键，无法构建倒排索引");
                 }
                 lastDocumentId = documentId;
-                if (!StringUtils.hasText(repository.getReadme())) {
+                String readme = repository.getReadme();
+                if (!StringUtils.hasText(readme)) {
                     continue;
                 }
 
+                updateCorpusFingerprint(corpusDigest, documentId, readme);
                 Map<String, Integer> documentFrequencies = new HashMap<>();
-                for (String term : tokenize(repository.getReadme())) {
+                for (String term : tokenize(readme)) {
                     documentFrequencies.merge(term, 1, Integer::sum);
                 }
                 documentFrequencies.forEach((term, frequency) ->
@@ -130,9 +141,10 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
         }
 
         Map<String, List<Posting>> newIndex = freezeIndex(mutableIndex);
-        // 先完整写入文件，成功后再原子发布内存快照；写入失败时旧快照继续可用。
-        writeIndex(newIndex);
-        inMemoryIndex = newIndex;
+        String corpusFingerprint = HexFormat.of().formatHex(corpusDigest.digest());
+        // 先完整写入文件，成功后再一次性发布索引和元数据快照。
+        writeIndex(newIndex, indexedDocumentCount, corpusFingerprint);
+        inMemorySnapshot = new IndexSnapshot(newIndex, indexedDocumentCount, corpusFingerprint);
         return indexedDocumentCount;
     }
 
@@ -145,6 +157,11 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
         try (DataInputStream input = new DataInputStream(new BufferedInputStream(
                 Files.newInputStream(indexPath), validatedBufferSize()))) {
             validateFileHeader(input);
+            int documentCount = input.readInt();
+            String corpusFingerprint = input.readUTF();
+            if (documentCount < 0 || !corpusFingerprint.matches("[0-9a-f]{64}")) {
+                throw new IOException("索引语料元数据非法");
+            }
             int termCount = readCollectionSize(input, "词项数量");
             Map<String, List<Posting>> loadedIndex = new HashMap<>(hashMapCapacity(termCount));
             for (int termIndex = 0; termIndex < termCount; termIndex++) {
@@ -156,10 +173,24 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
                 }
                 loadedIndex.put(term, Collections.unmodifiableList(postings));
             }
-            inMemoryIndex = Collections.unmodifiableMap(loadedIndex);
+            if (input.read() != -1) {
+                throw new IOException("索引文件包含未识别的尾部数据");
+            }
+            inMemorySnapshot = new IndexSnapshot(
+                    Collections.unmodifiableMap(loadedIndex), documentCount, corpusFingerprint);
         } catch (IOException exception) {
             throw new UncheckedIOException("读取仓库倒排索引失败: " + indexPath, exception);
         }
+    }
+
+    /**
+     * 获取当前倒排索引对应的 README 语料 SHA-256 指纹。
+     *
+     * @return 64 位小写十六进制语料指纹
+     */
+    @Override
+    public String getCorpusFingerprint() {
+        return inMemorySnapshot.corpusFingerprint();
     }
 
     /**
@@ -171,7 +202,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
             return List.of();
         }
 
-        Map<String, List<Posting>> indexSnapshot = inMemoryIndex;
+        Map<String, List<Posting>> indexSnapshot = inMemorySnapshot.index();
         Set<String> queryTerms = new LinkedHashSet<>(tokenize(query));
         PriorityQueue<PostingCursor> mergeQueue = new PriorityQueue<>(
                 Comparator.comparingLong(cursor -> cursor.current().documentId()));
@@ -255,7 +286,10 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
      *
      * @param index 待写入的倒排索引
      */
-    private void writeIndex(Map<String, List<Posting>> index) {
+    private void writeIndex(
+            Map<String, List<Posting>> index,
+            int documentCount,
+            String corpusFingerprint) {
         Path indexPath = resolveIndexPath();
         Path parent = indexPath.getParent();
         Path temporaryPath = indexPath.resolveSibling(indexPath.getFileName() + ".tmp");
@@ -267,6 +301,8 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
                     Files.newOutputStream(temporaryPath), validatedBufferSize()))) {
                 output.writeInt(INDEX_MAGIC);
                 output.writeInt(INDEX_VERSION);
+                output.writeInt(documentCount);
+                output.writeUTF(corpusFingerprint);
                 output.writeInt(index.size());
                 List<String> sortedTerms = new ArrayList<>(index.keySet());
                 Collections.sort(sortedTerms);
@@ -357,6 +393,30 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
      * @param expectedSize 预计元素数量
      * @return HashMap 初始容量
      */
+    /**
+     * 创建带有算法版本前缀的 SHA-256 语料指纹计算器。
+     */
+    private MessageDigest newCorpusDigest() {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update(CORPUS_FINGERPRINT_PREFIX.getBytes(StandardCharsets.UTF_8));
+            return digest;
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("当前 Java 环境不支持 SHA-256", exception);
+        }
+    }
+
+    /**
+     * 按固定二进制格式写入文档主键、README 字节长度和原始 UTF-8 内容。
+     * Python 构建脚本使用相同的 big-endian 格式，以确保两端指纹可直接比较。
+     */
+    private void updateCorpusFingerprint(MessageDigest digest, long documentId, String readme) {
+        byte[] content = readme.getBytes(StandardCharsets.UTF_8);
+        digest.update(ByteBuffer.allocate(Long.BYTES).putLong(documentId).array());
+        digest.update(ByteBuffer.allocate(Long.BYTES).putLong(content.length).array());
+        digest.update(content);
+    }
+
     private int hashMapCapacity(int expectedSize) {
         if (expectedSize < 12) {
             return 16;
@@ -370,6 +430,12 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
      * @param documentId 文档 ID
      * @param frequency 词项在文档中的出现频次
      */
+    private record IndexSnapshot(
+            Map<String, List<Posting>> index,
+            int documentCount,
+            String corpusFingerprint) {
+    }
+
     private record Posting(long documentId, int frequency) {
     }
 
