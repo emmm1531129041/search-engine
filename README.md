@@ -96,7 +96,7 @@ Java 启动时会自动重建旧格式或损坏的倒排索引。Java 与 Python
 在项目根目录执行：
 
 ```powershell
-.\\mvnw.cmd test
+.\mvnw.cmd test
 python -m unittest discover -s python/tests
 ```
 
