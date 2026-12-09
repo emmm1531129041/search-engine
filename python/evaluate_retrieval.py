@@ -1,0 +1,78 @@
+"""Compare keyword, semantic and RRF rankings against manually judged queries.
+
+Input is JSONL. Each line contains:
+{"query":"redis cache","relevance":{"101":3,"102":1},
+ "keyword_ids":[101,200],"semantic_ids":[102,101]}
+Relevance grades are integers: 0 = irrelevant, 1 = related, 2 = useful, 3 = highly relevant.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from retrieval_metrics import evaluate_runs, reciprocal_rank_fusion
+
+
+def parse_arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Evaluate hybrid repository retrieval quality.")
+    parser.add_argument("--input", type=Path, required=True, help="Judged query JSONL file")
+    parser.add_argument("--k", type=int, default=10, help="Metric cutoff")
+    parser.add_argument("--candidate-depth", type=int, default=100)
+    parser.add_argument("--rrf-k", type=int, default=60)
+    parser.add_argument("--keyword-weight", type=float, default=1.0)
+    parser.add_argument("--semantic-weight", type=float, default=1.0)
+    parser.add_argument("--result-limit", type=int, default=100)
+    return parser.parse_args()
+
+
+def load_judgements(path: Path) -> tuple[dict[str, dict[int, int]], dict[str, dict[str, list[int]]]]:
+    qrels: dict[str, dict[int, int]] = {}
+    runs: dict[str, dict[str, list[int]]] = {
+        "keyword": {},
+        "semantic": {},
+        "rrf": {},
+    }
+    with path.open("r", encoding="utf-8") as input_file:
+        for line_number, line in enumerate(input_file, start=1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+                query = str(row["query"]).strip()
+                if not query or query in qrels:
+                    raise ValueError("query must be non-empty and unique")
+                relevance = {int(key): int(value) for key, value in row["relevance"].items()}
+                keyword_ids = [int(value) for value in row["keyword_ids"]]
+                semantic_ids = [int(value) for value in row["semantic_ids"]]
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exception:
+                raise ValueError(f"第 {line_number} 行数据格式错误: {exception}") from exception
+
+            qrels[query] = relevance
+            runs["keyword"][query] = keyword_ids
+            runs["semantic"][query] = semantic_ids
+            runs["rrf"][query] = reciprocal_rank_fusion(
+                keyword_ids,
+                semantic_ids,
+                candidate_depth=arguments.candidate_depth,
+                rrf_k=arguments.rrf_k,
+                keyword_weight=arguments.keyword_weight,
+                semantic_weight=arguments.semantic_weight,
+                result_limit=arguments.result_limit,
+            )
+    if not qrels:
+        raise ValueError("评测文件为空")
+    return qrels, runs
+
+
+def main() -> None:
+    global arguments
+    arguments = parse_arguments()
+    qrels, runs = load_judgements(arguments.input)
+    report = evaluate_runs(qrels, runs, k=arguments.k)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
