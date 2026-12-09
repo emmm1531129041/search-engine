@@ -96,8 +96,14 @@ Java 启动时会自动重建旧格式或损坏的倒排索引。Java 与 Python
 在项目根目录执行：
 
 ```powershell
-.\mvnw.cmd test
-python -m unittest discover -s python/tests
+# 不依赖 MySQL / Gitee 的单元测试
+.\mvnw.cmd -Dtest=IndexServiceTests,IndexStorageTests,RepositoryIndexFingerprintTests,StopwordServiceTests,RepositoryBatchSyncRunnerTests,RepositoryControllerTests,RepositorySearchResponseTests,SearchControllerTests test
+
+# Python 语法检查与指纹单元测试
+python -m py_compile python/index_fingerprint.py python/search_config.py python/build_index.py python/search_server.py
+python -m unittest discover -s python/tests -v
 ```
+
+完整的 `mvnw test` 还会运行数据库和 Gitee 接口集成测试，需要先准备 MySQL 测试库并确保 Gitee 测试接口可访问。
 
 建议先用 20 个用户验证数据质量和耗时，再扩大到 100，最后扩大到 500；这一步是在已有模型上生成向量与 FAISS 索引，并不是从零训练语言模型。
