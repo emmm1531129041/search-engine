@@ -40,7 +40,8 @@ public class IndexStorage implements ApplicationRunner {
     }
 
     /**
-     * 将索引文件加载到内存；首次启动没有索引文件时先从数据库构建，再重新加载。
+     * 将索引文件加载到内存；首次启动或文件损坏时从数据库重建。
+     * rebuildIndex 会在文件写入成功后直接发布新的内存快照，无需再次读取文件。
      */
     public void loadIndex() {
         try {
@@ -49,8 +50,7 @@ public class IndexStorage implements ApplicationRunner {
         } catch (UncheckedIOException exception) {
             LOGGER.warn("索引文件不存在、损坏或版本过旧，将从数据库重新构建", exception);
             int documentCount = repositoryIndexService.rebuildIndex();
-            repositoryIndexService.loadIndex();
-            LOGGER.info("仓库倒排索引已重新构建并预加载，文档数量：{}", documentCount);
+            LOGGER.info("仓库倒排索引已重新构建并发布到内存，文档数量：{}", documentCount);
         }
     }
 }
