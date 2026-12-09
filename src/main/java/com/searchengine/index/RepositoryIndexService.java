@@ -20,11 +20,12 @@ public interface RepositoryIndexService {
     void loadIndex();
 
     /**
-     * 获取当前倒排索引对应的 README 语料 SHA-256 指纹。
+     * 使用同一份不可变快照执行关键词检索并返回其语料指纹，避免并发重建时元数据错配。
      *
-     * @return 64 位小写十六进制语料指纹
+     * @param query 查询语句
+     * @return 检索结果与对应的语料指纹
      */
-    String getCorpusFingerprint();
+    RepositoryIndexSearchResponse searchWithMetadata(String query);
 
     /**
      * 使用搜索引擎模式分词，并按照匹配词频返回排序结果。
