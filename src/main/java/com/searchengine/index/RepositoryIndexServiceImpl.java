@@ -184,31 +184,29 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     }
 
     /**
-     * 获取当前倒排索引对应的 README 语料 SHA-256 指纹。
-     *
-     * @return 64 位小写十六进制语料指纹
+     * {@inheritDoc}
      */
     @Override
-    public String getCorpusFingerprint() {
-        return inMemorySnapshot.corpusFingerprint();
+    public List<RepositorySearchResult> search(String query) {
+        return searchWithMetadata(query).results();
     }
 
     /**
      * {@inheritDoc}
      */
     @Override
-    public List<RepositorySearchResult> search(String query) {
+    public RepositoryIndexSearchResponse searchWithMetadata(String query) {
+        IndexSnapshot snapshot = inMemorySnapshot;
         if (!StringUtils.hasText(query)) {
-            return List.of();
+            return new RepositoryIndexSearchResponse(List.of(), snapshot.corpusFingerprint());
         }
 
-        Map<String, List<Posting>> indexSnapshot = inMemorySnapshot.index();
         Set<String> queryTerms = new LinkedHashSet<>(tokenize(query));
         PriorityQueue<PostingCursor> mergeQueue = new PriorityQueue<>(
                 Comparator.comparingLong(cursor -> cursor.current().documentId()));
 
         for (String term : queryTerms) {
-            List<Posting> postings = indexSnapshot.get(term);
+            List<Posting> postings = snapshot.index().get(term);
             if (postings != null && !postings.isEmpty()) {
                 mergeQueue.offer(new PostingCursor(postings));
             }
@@ -219,7 +217,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
                 .comparingInt(RepositorySearchResult::frequency).reversed()
                 .thenComparing(Comparator.comparingInt(RepositorySearchResult::matchedTermCount).reversed())
                 .thenComparingLong(RepositorySearchResult::documentId));
-        return List.copyOf(results);
+        return new RepositoryIndexSearchResponse(results, snapshot.corpusFingerprint());
     }
 
     /**
