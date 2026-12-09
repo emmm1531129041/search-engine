@@ -113,7 +113,7 @@ python -m unittest discover -s python/tests -v
 
 项目提供离线评测工具，支持 Precision@K、Recall@K、MRR、MAP 和 NDCG@K，并可对比 BM25 关键词、FAISS 语义及 RRF 融合三种排名。评测数据必须来自真实查询和人工相关性标注，不要用合成结果代替实际效果。
 
-先准备一个 UTF-8 查询文件 `python/evaluation/queries.txt`，每行一个真实用户可能输入的问题。然后仅在本机评测时启用诊断接口：
+先把 `python/evaluation/queries.example.txt` 复制为 `python/evaluation/queries.txt`，再按你的 Gitee 数据集调整查询内容；每行一个真实用户可能输入的问题。然后仅在本机评测时启用诊断接口：
 
 ```powershell
 $env:SEARCH_EVALUATION_ENABLED = "true"
