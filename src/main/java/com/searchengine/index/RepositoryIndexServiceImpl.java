@@ -41,7 +41,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     private static final int INDEX_MAGIC = 0x53454958;
 
     /** 当前二进制索引格式版本。 */
-    private static final int INDEX_VERSION = 3;
+    private static final int INDEX_VERSION = 4;
 
     /** 防止损坏文件声明过大的集合长度。 */
     private static final int MAX_COLLECTION_SIZE = 10_000_000;
@@ -65,7 +65,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     private final ThreadLocal<JiebaSegmenter> segmenter = ThreadLocal.withInitial(JiebaSegmenter::new);
 
     /** 当前只读索引及其元数据作为一个快照发布，避免并发读取到不同版本。 */
-    private volatile IndexSnapshot inMemorySnapshot = new IndexSnapshot(Map.of(), 0, "");
+    private volatile IndexSnapshot inMemorySnapshot = new IndexSnapshot(Map.of(), 0, "", Map.of(), 0.0);
 
     /**
      * 创建仓库倒排索引服务。
@@ -78,6 +78,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
             RepositoryMapper repositoryMapper,
             RepositoryIndexProperties properties,
             StopwordService stopwordService) {
+        Bm25Scorer.validateParameters(properties.getBm25K1(), properties.getBm25B());
         this.repositoryMapper = repositoryMapper;
         this.properties = properties;
         this.stopwordService = stopwordService;
@@ -91,9 +92,11 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
         // 按主键升序进行 keyset pagination，避免一次性把全部 README 正文加载到内存。
         // 每个文档先统计自身词频，再追加到对应倒排链；由于主键递增，Posting 天然有序。
         Map<String, List<Posting>> mutableIndex = new HashMap<>();
+        Map<Long, Integer> documentLengths = new HashMap<>();
         MessageDigest corpusDigest = RepositoryCorpusFingerprint.newDigest();
         Long lastDocumentId = null;
         int indexedDocumentCount = 0;
+        long totalDocumentLength = 0;
 
         while (true) {
             var query = Wrappers.<RepositoryEntity>lambdaQuery()
@@ -122,8 +125,12 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
                 }
 
                 RepositoryCorpusFingerprint.update(corpusDigest, documentId, readme);
+                List<String> terms = tokenize(readme);
+                documentLengths.put(documentId, terms.size());
+                totalDocumentLength += terms.size();
+
                 Map<String, Integer> documentFrequencies = new HashMap<>();
-                for (String term : tokenize(readme)) {
+                for (String term : terms) {
                     documentFrequencies.merge(term, 1, Integer::sum);
                 }
                 documentFrequencies.forEach((term, frequency) ->
@@ -135,9 +142,15 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
 
         Map<String, List<Posting>> newIndex = freezeIndex(mutableIndex);
         String corpusFingerprint = RepositoryCorpusFingerprint.finish(corpusDigest);
-        // 先完整写入文件，成功后再一次性发布索引和元数据快照。
-        writeIndex(newIndex, indexedDocumentCount, corpusFingerprint);
-        inMemorySnapshot = new IndexSnapshot(newIndex, indexedDocumentCount, corpusFingerprint);
+        double averageDocumentLength = indexedDocumentCount == 0
+                ? 0.0
+                : totalDocumentLength / (double) indexedDocumentCount;
+        Map<Long, Integer> immutableDocumentLengths = Collections.unmodifiableMap(documentLengths);
+        // 先完整写入文件，成功后再一次性发布索引、文档长度和语料元数据快照。
+        writeIndex(newIndex, indexedDocumentCount, corpusFingerprint, documentLengths);
+        inMemorySnapshot = new IndexSnapshot(
+                newIndex, indexedDocumentCount, corpusFingerprint,
+                immutableDocumentLengths, averageDocumentLength);
         return indexedDocumentCount;
     }
 
@@ -155,6 +168,26 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
             if (documentCount < 0 || !corpusFingerprint.matches("[0-9a-f]{64}")) {
                 throw new IOException("索引语料元数据非法");
             }
+
+            int documentLengthCount = readCollectionSize(input, "文档长度数量");
+            if (documentLengthCount != documentCount) {
+                throw new IOException("文档长度数量与索引文档数量不一致");
+            }
+            Map<Long, Integer> documentLengths =
+                    new HashMap<>(hashMapCapacity(documentLengthCount));
+            long totalDocumentLength = 0;
+            for (int documentIndex = 0; documentIndex < documentLengthCount; documentIndex++) {
+                long documentId = input.readLong();
+                int documentLength = input.readInt();
+                if (documentLength < 0 || documentLengths.putIfAbsent(documentId, documentLength) != null) {
+                    throw new IOException("索引文件中的文档长度记录非法或重复");
+                }
+                totalDocumentLength += documentLength;
+            }
+            double averageDocumentLength = documentCount == 0
+                    ? 0.0
+                    : totalDocumentLength / (double) documentCount;
+
             int termCount = readCollectionSize(input, "词项数量");
             Map<String, List<Posting>> loadedIndex = new HashMap<>(hashMapCapacity(termCount));
             for (int termIndex = 0; termIndex < termCount; termIndex++) {
@@ -170,7 +203,11 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
                 throw new IOException("索引文件包含未识别的尾部数据");
             }
             inMemorySnapshot = new IndexSnapshot(
-                    Collections.unmodifiableMap(loadedIndex), documentCount, corpusFingerprint);
+                    Collections.unmodifiableMap(loadedIndex),
+                    documentCount,
+                    corpusFingerprint,
+                    Collections.unmodifiableMap(documentLengths),
+                    averageDocumentLength);
         } catch (IOException exception) {
             throw new UncheckedIOException("读取仓库倒排索引失败: " + indexPath, exception);
         }
@@ -205,11 +242,13 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
         for (String term : queryTerms) {
             List<Posting> postings = snapshot.index().get(term);
             if (postings != null && !postings.isEmpty()) {
-                mergeQueue.offer(new PostingCursor(postings));
+                double inverseDocumentFrequency = Bm25Scorer.inverseDocumentFrequency(
+                        snapshot.documentCount(), postings.size());
+                mergeQueue.offer(new PostingCursor(postings, inverseDocumentFrequency));
             }
         }
 
-        List<RepositorySearchResult> results = mergePostings(mergeQueue, limit);
+        List<RepositorySearchResult> results = mergePostings(mergeQueue, limit, snapshot);
         return new RepositoryIndexSearchResponse(results, snapshot.corpusFingerprint());
     }
 
@@ -221,18 +260,26 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
      */
     private List<RepositorySearchResult> mergePostings(
             PriorityQueue<PostingCursor> mergeQueue,
-            int resultLimit) {
+            int resultLimit,
+            IndexSnapshot snapshot) {
         // 有界收集器只保留当前排名最高的 Top-N 条结果。
         RepositorySearchResultTopK topResults = new RepositorySearchResultTopK(resultLimit);
 
         while (!mergeQueue.isEmpty()) {
             long documentId = mergeQueue.peek().current().documentId();
-            int totalFrequency = 0;
             int matchedTermCount = 0;
+            int documentLength = snapshot.documentLengths().getOrDefault(documentId, 0);
+            double totalScore = 0.0;
 
             while (!mergeQueue.isEmpty() && mergeQueue.peek().current().documentId() == documentId) {
                 PostingCursor cursor = mergeQueue.poll();
-                totalFrequency += cursor.current().frequency();
+                totalScore += Bm25Scorer.score(
+                        cursor.current().frequency(),
+                        documentLength,
+                        snapshot.averageDocumentLength(),
+                        cursor.inverseDocumentFrequency(),
+                        properties.getBm25K1(),
+                        properties.getBm25B());
                 matchedTermCount++;
                 if (cursor.moveNext()) {
                     mergeQueue.offer(cursor);
@@ -240,7 +287,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
             }
 
             RepositorySearchResult candidate =
-                    new RepositorySearchResult(documentId, totalFrequency, matchedTermCount);
+                    new RepositorySearchResult(documentId, totalScore, matchedTermCount);
             topResults.add(candidate);
         }
 
@@ -305,7 +352,8 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     private void writeIndex(
             Map<String, List<Posting>> index,
             int documentCount,
-            String corpusFingerprint) {
+            String corpusFingerprint,
+            Map<Long, Integer> documentLengths) {
         Path indexPath = resolveIndexPath();
         Path parent = indexPath.getParent();
         Path temporaryPath = indexPath.resolveSibling(indexPath.getFileName() + ".tmp");
@@ -319,6 +367,13 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
                 output.writeInt(INDEX_VERSION);
                 output.writeInt(documentCount);
                 output.writeUTF(corpusFingerprint);
+                output.writeInt(documentLengths.size());
+                List<Long> sortedDocumentIds = new ArrayList<>(documentLengths.keySet());
+                Collections.sort(sortedDocumentIds);
+                for (Long documentId : sortedDocumentIds) {
+                    output.writeLong(documentId);
+                    output.writeInt(documentLengths.get(documentId));
+                }
                 output.writeInt(index.size());
                 List<String> sortedTerms = new ArrayList<>(index.keySet());
                 Collections.sort(sortedTerms);
@@ -425,7 +480,9 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     private record IndexSnapshot(
             Map<String, List<Posting>> index,
             int documentCount,
-            String corpusFingerprint) {
+            String corpusFingerprint,
+            Map<Long, Integer> documentLengths,
+            double averageDocumentLength) {
     }
 
     private record Posting(long documentId, int frequency) {
@@ -442,13 +499,22 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
         /** 当前倒排记录下标。 */
         private int index;
 
+        /** 当前词项的 IDF。 */
+        private final double inverseDocumentFrequency;
+
         /**
          * 创建指向倒排链第一条记录的游标。
          *
          * @param postings 非空倒排链
+         * @param inverseDocumentFrequency 当前词项的 IDF
          */
-        private PostingCursor(List<Posting> postings) {
+        private PostingCursor(List<Posting> postings, double inverseDocumentFrequency) {
             this.postings = postings;
+            this.inverseDocumentFrequency = inverseDocumentFrequency;
+        }
+
+        private double inverseDocumentFrequency() {
+            return inverseDocumentFrequency;
         }
 
         /**
