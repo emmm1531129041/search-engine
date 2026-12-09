@@ -256,7 +256,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
         for (int index = 0; index < readme.length(); index++) {
             char character = readme.charAt(index);
             if (character != ' ' && character != '\\t' && character != '\\n'
-                    && character != '\\r' && character != '\\f' && character != '\\u000B') {
+                    && character != '\\r' && character != '\\f' && character != 11) {
                 return true;
             }
         }
