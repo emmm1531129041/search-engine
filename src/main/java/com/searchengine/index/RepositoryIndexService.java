@@ -25,7 +25,14 @@ public interface RepositoryIndexService {
      * @param query 查询语句
      * @return 检索结果与对应的语料指纹
      */
-    RepositoryIndexSearchResponse searchWithMetadata(String query);
+    RepositoryIndexSearchResponse searchWithMetadata(String query, int limit);
+
+    /**
+     * 使用默认的完整结果集执行关键词检索。
+     */
+    default RepositoryIndexSearchResponse searchWithMetadata(String query) {
+        return searchWithMetadata(query, Integer.MAX_VALUE);
+    }
 
     /**
      * 使用搜索引擎模式分词，并按照匹配词频返回排序结果。
