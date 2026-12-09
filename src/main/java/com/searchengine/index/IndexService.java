@@ -20,15 +20,9 @@ public class IndexService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(IndexService.class);
 
-    /** 底层倒排索引服务。 */
     private final RepositoryIndexService repositoryIndexService;
-
-    /** 仓库数据访问接口。 */
     private final RepositoryMapper repositoryMapper;
-
-    /** Python 语义搜索客户端。 */
     private final SemanticSearchClient semanticSearchClient;
-
     private final int candidateDepth;
     private final int rrfK;
     private final double keywordWeight;
@@ -78,7 +72,7 @@ public class IndexService {
      * 使用关键词和语义两个召回通道进行混合检索。
      *
      * <p>两路索引语料指纹一致时使用 RRF 融合排名；Python 服务不可用或索引身份不一致时，
-     * 安全回退到关键词结果。即使关键词没有命中，也会尝试语义召回。</p>
+     * 安全回退到 BM25 关键词结果。即使关键词没有命中，也会尝试语义召回。</p>
      *
      * @param query 搜索关键词或自然语言描述
      * @return 按融合排名排列的仓库信息
@@ -88,31 +82,74 @@ public class IndexService {
             return List.of();
         }
 
+        SearchDiagnostics diagnostics = inspectCandidates(query);
+        List<Long> resultIds = diagnostics.semanticAvailable() && diagnostics.corpusConsistent()
+                ? diagnostics.fusedCandidateIds()
+                : diagnostics.keywordCandidateIds().stream().limit(resultLimit).toList();
+        return loadRepositories(resultIds);
+    }
+
+    /**
+     * 获取两路召回候选和融合结果，用于离线评测及本地检索调试。
+     *
+     * <p>该方法不会查询仓库详情，避免评测数据混入额外数据库排序逻辑。</p>
+     *
+     * @param query 搜索关键词或自然语言描述
+     * @return 两路候选、语料一致性和 RRF 结果
+     */
+    public SearchDiagnostics inspectCandidates(String query) {
+        if (!StringUtils.hasText(query)) {
+            return new SearchDiagnostics(
+                    List.of(), List.of(), List.of(), null, null, false, false, candidateDepth);
+        }
+
         RepositoryIndexSearchResponse keywordResponse =
                 repositoryIndexService.searchWithMetadata(query, candidateDepth);
+        List<Long> keywordIds = keywordResponse.results().stream()
+                .map(RepositorySearchResult::documentId)
+                .distinct()
+                .toList();
 
         SemanticSearchResponse semanticResponse;
         try {
             semanticResponse = semanticSearchClient.search(query, candidateDepth);
         } catch (RestClientException exception) {
-            LOGGER.warn("Python 语义搜索服务不可用，当前请求回退到 Java 关键词检索", exception);
-            return loadRepositories(keywordResponse.results().stream()
-                    .limit(resultLimit)
-                    .map(RepositorySearchResult::documentId)
-                    .toList());
+            LOGGER.warn("Python 语义搜索服务不可用，当前请求回退到 Java BM25 检索", exception);
+            return new SearchDiagnostics(
+                    keywordIds,
+                    List.of(),
+                    List.of(),
+                    keywordResponse.corpusFingerprint(),
+                    null,
+                    false,
+                    false,
+                    candidateDepth);
         }
 
-        String javaCorpusFingerprint = keywordResponse.corpusFingerprint();
-        if (!StringUtils.hasText(javaCorpusFingerprint)
-                || !javaCorpusFingerprint.equals(semanticResponse.corpusFingerprint())) {
+        List<Long> semanticIds = semanticResponse.results().stream()
+                .map(SemanticSearchResult::id)
+                .filter(id -> id != null)
+                .distinct()
+                .toList();
+        String keywordFingerprint = keywordResponse.corpusFingerprint();
+        String semanticFingerprint = semanticResponse.corpusFingerprint();
+        boolean corpusConsistent = StringUtils.hasText(keywordFingerprint)
+                && keywordFingerprint.equals(semanticFingerprint);
+
+        if (!corpusConsistent) {
             LOGGER.warn(
-                    "Java 与 Python README 语料指纹不一致，停用 RRF 并回退到关键词检索。java={}, python={}",
-                    javaCorpusFingerprint,
-                    semanticResponse.corpusFingerprint());
-            return loadRepositories(keywordResponse.results().stream()
-                    .limit(resultLimit)
-                    .map(RepositorySearchResult::documentId)
-                    .toList());
+                    "Java 与 Python README 语料指纹不一致，停用 RRF 并回退到 BM25。java={}, python={}",
+                    keywordFingerprint,
+                    semanticFingerprint);
+            return new SearchDiagnostics(
+                    keywordIds,
+                    semanticIds,
+                    List.of(),
+                    keywordFingerprint,
+                    semanticFingerprint,
+                    true,
+                    false,
+                    candidateDepth);
         }
 
         List<Long> fusedIds = ReciprocalRankFusion.fuse(
@@ -127,7 +164,15 @@ public class IndexService {
                 .map(FusedSearchResult::documentId)
                 .toList();
 
-        return loadRepositories(fusedIds);
+        return new SearchDiagnostics(
+                keywordIds,
+                semanticIds,
+                fusedIds,
+                keywordFingerprint,
+                semanticFingerprint,
+                true,
+                true,
+                candidateDepth);
     }
 
     private List<RepositoryEntity> loadRepositories(List<Long> ids) {
