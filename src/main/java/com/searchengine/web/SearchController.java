@@ -36,7 +36,7 @@ public class SearchController {
      * 根据关键词搜索代码仓库。
      *
      * @param query 搜索关键词
-     * @return 最多 1000 条仓库信息
+     * @return 按混合检索排名排列的仓库信息，默认最多 100 条
      */
     @GetMapping
     public List<RepositorySearchResponse> search(@RequestParam("query") String query) {
