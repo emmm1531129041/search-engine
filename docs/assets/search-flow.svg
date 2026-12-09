@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="680" height="302" viewBox="0 0 680 302" role="img" aria-labelledby="title desc">
 <title id="title">Gitee README 双路检索</title>
-<desc id="desc">用户查询分别进入关键词和语义检索，两路候选按仓库 ID 取交集并去重，保留语义顺序。</desc>
+<desc id="desc">用户查询分别进入关键词和语义检索，使用 Reciprocal Rank Fusion 融合两路排名并保留单路命中候选。</desc>
 <rect x="1" y="1" width="678" height="300" rx="23" fill="#F5FAF7" stroke="#CFE2D6" stroke-width="2"/>
 <g text-anchor="middle" font-family="system-ui, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
   <rect x="228" y="21" width="224" height="45" rx="12" fill="#176846"/>
@@ -12,8 +12,8 @@
   <text x="518" y="134" fill="#133324" font-size="23" font-weight="700">语义检索</text>
   <text x="509" y="159" fill="#406151" font-size="17">Python / FAISS</text>
   <rect x="121" y="209" width="438" height="71" rx="13" fill="#E7F5ED" stroke="#9CCDAD"/>
-  <text x="340" y="241" fill="#133324" font-size="22" font-weight="700">按仓库 ID 取交集、去重</text>
-  <text x="340" y="265" fill="#406151" font-size="17">保留语义顺序，再查询仓库详情</text>
+  <text x="340" y="241" fill="#133324" font-size="22" font-weight="700">RRF 加权排名融合、去重</text>
+  <text x="340" y="265" fill="#406151" font-size="17">保留单路命中候选，再按融合排名查询详情</text>
 </g>
 <g fill="none" stroke="#27855C" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
 <path d="M340 69v12M171 94V81h338v13m-5-5 5 5 5-5m-348 0 5 5 5-5"/>
