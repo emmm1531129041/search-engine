@@ -17,6 +17,26 @@
 - [Java 检索与结果整合](src/main/java/com/searchengine/index/IndexService.java)
 - [Python 向量索引构建](python/build_index.py)
 
+## ⚙️ 环境变量配置
+
+项目不在代码中保存本机模型路径或 MySQL 密码。首次运行前，在 PowerShell 中按实际环境设置：
+
+```powershell
+# Java 与 Python 共用的数据库账号配置；建议使用仅授予本项目所需权限的账号。
+$env:DB_USERNAME = "search_engine"
+$env:DB_PASSWORD = "替换为本机数据库密码"
+$env:MYSQL_USER = $env:DB_USERNAME
+$env:MYSQL_PASSWORD = $env:DB_PASSWORD
+
+# 模型与向量索引目录；可按实际存放位置修改。
+$env:MODEL_PATH = "D:\models\text2vec-base-chinese"
+$env:INDEX_DIR = "D:\search-engine-data\index"
+```
+
+如果使用其他数据库地址，可额外设置 `MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_DATABASE`。Java 数据库连接使用 `DB_USERNAME` 和 `DB_PASSWORD`；Python 建库脚本使用 `MYSQL_USER` 和 `MYSQL_PASSWORD`。环境变量只对当前 PowerShell 会话及其启动的子进程生效。
+
+未设置模型和索引目录时，默认分别使用 `python/models/text2vec-base-chinese` 与 `python/data/index`。模型文件和生成的索引不应提交到 Git。
+
 ## 🚀 本地服务
 
 - MySQL：`localhost:3306/search_engine`
@@ -63,6 +83,6 @@ $env:GITEE_ACCESS_TOKEN="替换成新令牌"
 .\python\.venv\Scripts\python.exe .\python\build_index.py --device cuda
 ```
 
-没有 CUDA 时把 `cuda` 改为 `cpu`。向量生成完成后重启 Python 服务，使它加载新的索引文件。
+没有 CUDA 时把 `cuda` 改为 `cpu`。构建脚本与 Python 服务读取相同的 `MODEL_PATH`、`INDEX_DIR` 环境变量。向量生成完成后重启 Python 服务，使它加载新的索引文件。
 
 建议先用 20 个用户验证数据质量和耗时，再扩大到 100，最后扩大到 500；这一步是在已有模型上生成向量与 FAISS 索引，并不是从零训练语言模型。
