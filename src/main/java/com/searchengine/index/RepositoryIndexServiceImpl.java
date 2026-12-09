@@ -17,16 +17,12 @@ import java.io.UncheckedIOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -46,9 +42,6 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
 
     /** 当前二进制索引格式版本。 */
     private static final int INDEX_VERSION = 3;
-
-    /** 跨 Java 与 Python 共享的 README 语料指纹算法版本。 */
-    private static final String CORPUS_FINGERPRINT_PREFIX = "repository-readme-corpus-v1\\0";
 
     /** 防止损坏文件声明过大的集合长度。 */
     private static final int MAX_COLLECTION_SIZE = 10_000_000;
@@ -98,7 +91,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
         // 按主键升序进行 keyset pagination，避免一次性把全部 README 正文加载到内存。
         // 每个文档先统计自身词频，再追加到对应倒排链；由于主键递增，Posting 天然有序。
         Map<String, List<Posting>> mutableIndex = new HashMap<>();
-        MessageDigest corpusDigest = newCorpusDigest();
+        MessageDigest corpusDigest = RepositoryCorpusFingerprint.newDigest();
         Long lastDocumentId = null;
         int indexedDocumentCount = 0;
 
@@ -128,7 +121,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
                     continue;
                 }
 
-                updateCorpusFingerprint(corpusDigest, documentId, readme);
+                RepositoryCorpusFingerprint.update(corpusDigest, documentId, readme);
                 Map<String, Integer> documentFrequencies = new HashMap<>();
                 for (String term : tokenize(readme)) {
                     documentFrequencies.merge(term, 1, Integer::sum);
@@ -141,7 +134,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
         }
 
         Map<String, List<Posting>> newIndex = freezeIndex(mutableIndex);
-        String corpusFingerprint = HexFormat.of().formatHex(corpusDigest.digest());
+        String corpusFingerprint = RepositoryCorpusFingerprint.finish(corpusDigest);
         // 先完整写入文件，成功后再一次性发布索引和元数据快照。
         writeIndex(newIndex, indexedDocumentCount, corpusFingerprint);
         inMemorySnapshot = new IndexSnapshot(newIndex, indexedDocumentCount, corpusFingerprint);
@@ -408,30 +401,6 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
      * @param expectedSize 预计元素数量
      * @return HashMap 初始容量
      */
-    /**
-     * 创建带有算法版本前缀的 SHA-256 语料指纹计算器。
-     */
-    private MessageDigest newCorpusDigest() {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            digest.update(CORPUS_FINGERPRINT_PREFIX.getBytes(StandardCharsets.UTF_8));
-            return digest;
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("当前 Java 环境不支持 SHA-256", exception);
-        }
-    }
-
-    /**
-     * 按固定二进制格式写入文档主键、README 字节长度和原始 UTF-8 内容。
-     * Python 构建脚本使用相同的 big-endian 格式，以确保两端指纹可直接比较。
-     */
-    private void updateCorpusFingerprint(MessageDigest digest, long documentId, String readme) {
-        byte[] content = readme.getBytes(StandardCharsets.UTF_8);
-        digest.update(ByteBuffer.allocate(Long.BYTES).putLong(documentId).array());
-        digest.update(ByteBuffer.allocate(Long.BYTES).putLong(content.length).array());
-        digest.update(content);
-    }
-
     private int hashMapCapacity(int expectedSize) {
         if (expectedSize < 12) {
             return 16;
