@@ -7,7 +7,7 @@
   <text x="352" y="51" fill="#FFFFFF" font-size="22" font-weight="700">用户搜索</text>
   <rect x="25" y="100" width="292" height="78" rx="13" fill="#FFFFFF" stroke="#D9E7DF"/>
   <text x="180" y="134" fill="#133324" font-size="23" font-weight="700">关键词检索</text>
-  <text x="171" y="159" fill="#406151" font-size="17">Java 倒排索引</text>
+  <text x="171" y="159" fill="#406151" font-size="17">Java 倒排索引 / BM25</text>
   <rect x="363" y="100" width="292" height="78" rx="13" fill="#FFFFFF" stroke="#D9E7DF"/>
   <text x="518" y="134" fill="#133324" font-size="23" font-weight="700">语义检索</text>
   <text x="509" y="159" fill="#406151" font-size="17">Python / FAISS</text>
