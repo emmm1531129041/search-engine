@@ -53,10 +53,12 @@ def reciprocal_rank(
 ) -> float:
     """Return the reciprocal rank of the first relevant result."""
     seen: set[DocumentId] = set()
-    for rank, document_id in enumerate(retrieved_ids, start=1):
+    rank = 0
+    for document_id in retrieved_ids:
         if document_id in seen:
             continue
         seen.add(document_id)
+        rank += 1
         if document_id in relevant_ids:
             return 1.0 / rank
     return 0.0
@@ -71,11 +73,13 @@ def average_precision(
         return 0.0
     seen: set[DocumentId] = set()
     hits = 0
+    rank = 0
     precision_sum = 0.0
-    for rank, document_id in enumerate(retrieved_ids, start=1):
+    for document_id in retrieved_ids:
         if document_id in seen:
             continue
         seen.add(document_id)
+        rank += 1
         if document_id in relevant_ids:
             hits += 1
             precision_sum += hits / rank
