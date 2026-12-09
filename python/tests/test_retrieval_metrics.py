@@ -35,6 +35,10 @@ class RetrievalMetricTests(unittest.TestCase):
         self.assertAlmostEqual(ideal, 1.0)
         self.assertLess(reversed_order, ideal)
 
+    def test_duplicate_results_do_not_inflate_reciprocal_rank_positions(self) -> None:
+        self.assertAlmostEqual(reciprocal_rank([9, 9, 1], {1}), 0.5)
+        self.assertAlmostEqual(average_precision([1, 1, 2], {1, 2}), 1.0)
+
     def test_metrics_handle_empty_retrieval_and_empty_relevance(self) -> None:
         self.assertEqual(precision_at_k([], {1}, 5), 0.0)
         self.assertEqual(recall_at_k([1, 2], set(), 5), 0.0)
