@@ -16,7 +16,7 @@ function createSearchProxy(target) {
 
 export default defineConfig(({ mode }) => {
   const environment = loadEnv(mode, process.cwd(), "");
-  const backendOrigin = environment.BACKEND_ORIGIN || "http://localhost";
+  const backendOrigin = environment.BACKEND_ORIGIN || "http://localhost:8081";
   const proxy = createSearchProxy(backendOrigin);
 
   return {
