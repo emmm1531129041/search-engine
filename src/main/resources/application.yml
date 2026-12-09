@@ -32,6 +32,8 @@ search:
     io-buffer-size: 65536
     bm25-k1: ${SEARCH_BM25_K1:1.2}
     bm25-b: ${SEARCH_BM25_B:0.75}
+  evaluation:
+    enabled: ${SEARCH_EVALUATION_ENABLED:false}
 
 # MyBatis-Plus 的基础映射配置。
 mybatis-plus:
