@@ -16,9 +16,7 @@ import torch
 from pymysql.cursors import SSCursor
 from sentence_transformers import SentenceTransformer
 
-
-DEFAULT_MODEL_PATH = Path(r"E:\Codex生成文件\text2vec-base-chinese")
-DEFAULT_INDEX_DIR = Path(r"E:\Codex生成文件\index")
+from search_config import DEFAULT_INDEX_DIR, DEFAULT_MODEL_PATH
 
 # 一并读取数据库主键和仓库信息，保证向量结果能够稳定关联回数据库。
 README_QUERY = """
@@ -37,7 +35,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--db-port", type=int, default=int(os.getenv("MYSQL_PORT", "3306")))
     parser.add_argument("--db-name", default=os.getenv("MYSQL_DATABASE", "search_engine"))
     parser.add_argument("--db-user", default=os.getenv("MYSQL_USER", "root"))
-    parser.add_argument("--db-password", default=os.getenv("MYSQL_PASSWORD", "123456"))
+    parser.add_argument("--db-password", default=os.getenv("MYSQL_PASSWORD", ""))
     parser.add_argument("--model-path", type=Path, default=DEFAULT_MODEL_PATH)
     parser.add_argument("--index-dir", type=Path, default=DEFAULT_INDEX_DIR)
     parser.add_argument("--fetch-size", type=int, default=128, help="每次从 MySQL 获取的记录数")
