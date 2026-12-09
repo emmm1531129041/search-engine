@@ -52,7 +52,7 @@ class IndexServiceTests {
         assertEquals(2, result.size());
         assertEquals(3L, result.get(0).getId());
         assertEquals(2L, result.get(1).getId());
-        verify(repositoryIndexService).search("数据结构");
+        verify(repositoryIndexService).searchWithMetadata("数据结构");
         verify(semanticSearchClient).search("数据结构");
         verify(repositoryMapper).selectByIdsInOrder(List.of(3L, 2L));
     }
