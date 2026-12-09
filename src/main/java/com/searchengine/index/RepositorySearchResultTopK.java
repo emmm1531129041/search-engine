@@ -10,7 +10,7 @@ import java.util.List;
 final class RepositorySearchResultTopK {
 
     private static final Comparator<RepositorySearchResult> BEST_FIRST = Comparator
-            .comparingInt(RepositorySearchResult::frequency).reversed()
+            .comparingInt(RepositorySearchResult::score).reversed()
             .thenComparing(Comparator.comparingInt(RepositorySearchResult::matchedTermCount).reversed())
             .thenComparingLong(RepositorySearchResult::documentId);
 
