@@ -56,8 +56,15 @@ def load_judgements(
                 if row.get("corpus_consistent") is False:
                     raise ValueError("Java 与 Python 语料指纹不一致，不能评估双路融合")
                 relevance = {int(key): int(value) for key, value in row["relevance"].items()}
+                if any(grade < 0 or grade > 3 for grade in relevance.values()):
+                    raise ValueError("relevance 等级必须在 0 到 3 之间")
                 keyword_ids = [int(value) for value in row["keyword_ids"]]
                 semantic_ids = [int(value) for value in row["semantic_ids"]]
+                actual_rrf_ids = (
+                    [int(value) for value in row["rrf_ids"]]
+                    if "rrf_ids" in row
+                    else None
+                )
             except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exception:
                 raise ValueError(f"第 {line_number} 行数据格式错误: {exception}") from exception
 
@@ -73,6 +80,11 @@ def load_judgements(
                 semantic_weight=semantic_weight,
                 result_limit=result_limit,
             )
+            if actual_rrf_ids is not None and actual_rrf_ids != runs["rrf"][query]:
+                raise ValueError(
+                    f"第 {line_number} 行 Java / Python RRF 结果不一致；"
+                    "请检查 candidate-depth、rrf-k、权重和 result-limit 是否与 Java 配置相同"
+                )
     if not qrels:
         raise ValueError("评测文件为空")
     return qrels, runs
