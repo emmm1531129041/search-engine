@@ -103,7 +103,7 @@ Java 启动时会自动重建旧格式或损坏的倒排索引。Java 与 Python
 .\mvnw.cmd -Dtest=IndexServiceTests,IndexStorageTests,RepositoryIndexFingerprintTests,StopwordServiceTests,RepositoryBatchSyncRunnerTests,RepositoryControllerTests,RepositorySearchResponseTests,SearchControllerTests test
 
 # Python 语法检查与指纹单元测试
-python -m py_compile python/index_fingerprint.py python/search_config.py python/build_index.py python/search_server.py python/retrieval_metrics.py python/evaluate_retrieval.py
+python -m py_compile python/index_fingerprint.py python/search_config.py python/build_index.py python/search_server.py python/retrieval_metrics.py python/evaluate_retrieval.py python/collect_retrieval_candidates.py python/retrieval_metrics.py python/evaluate_retrieval.py
 python -m unittest discover -s python/tests -v
 ```
 
@@ -111,15 +111,29 @@ python -m unittest discover -s python/tests -v
 
 ### 检索质量评测
 
-项目提供离线评测工具，支持 Precision@K、Recall@K、MRR、MAP 和 NDCG@K，并可对比关键词、语义及 RRF 三种排名。评测数据需要来自真实查询和人工相关性标注，不要用合成结果代替实际效果。
+项目提供离线评测工具，支持 Precision@K、Recall@K、MRR、MAP 和 NDCG@K，并可对比 BM25 关键词、FAISS 语义及 RRF 融合三种排名。评测数据必须来自真实查询和人工相关性标注，不要用合成结果代替实际效果。
 
-每行一个查询，保存为 JSONL，例如：
+先准备一个 UTF-8 查询文件 `python/evaluation/queries.txt`，每行一个真实用户可能输入的问题。然后仅在本机评测时启用诊断接口：
+
+```powershell
+$env:SEARCH_EVALUATION_ENABLED = "true"
+```
+
+重启 Java 服务后，使用采集脚本获取两路真实候选排名：
+
+```powershell
+python .\\python\\collect_retrieval_candidates.py --queries .\\python\\evaluation\\queries.txt --output .\\python\\evaluation\\judgements.jsonl
+```
+
+诊断接口默认关闭。它会返回候选 ID 和语料一致性状态，不返回仓库正文。不要在公网环境开启该接口。采集完成后，可以关闭环境变量并重启服务。
+
+打开生成的 `judgements.jsonl`，逐条填写 `relevance` 字段。例如：
 
 ```json
 {"query":"Redis 缓存","relevance":{"101":3,"205":1},"keyword_ids":[101,300,205],"semantic_ids":[205,101,420]}
 ```
 
-相关性等级建议统一为：0 不相关、1 有一定关联、2 有用、3 高度相关。候选 ID 列表必须按各检索通道实际返回的排名顺序填写。
+相关性等级统一为：0 不相关、1 有一定关联、2 有用、3 高度相关。候选 ID 列表必须保留各检索通道的实际排名顺序。评测工具会拒绝语义服务不可用或两路语料指纹不一致的记录。
 
 ```powershell
 python .\\python\\evaluate_retrieval.py --input .\\python\\evaluation\\judgements.jsonl --k 10
