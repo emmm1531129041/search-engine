@@ -133,7 +133,7 @@ python .\\python\\collect_retrieval_candidates.py --queries .\\python\\evaluatio
 {"query":"Redis 缓存","relevance":{"101":3,"205":1},"keyword_ids":[101,300,205],"semantic_ids":[205,101,420]}
 ```
 
-相关性等级统一为：0 不相关、1 有一定关联、2 有用、3 高度相关。候选 ID 列表必须保留各检索通道的实际排名顺序。评测工具会拒绝语义服务不可用或两路语料指纹不一致的记录。
+相关性等级统一为：0 不相关、1 有一定关联、2 有用、3 高度相关。候选 ID 列表必须保留各检索通道的实际排名顺序。评测工具会拒绝语义服务不可用或两路语料指纹不一致的记录；还会将 Python 复算的 RRF 排名与 Java 实际输出逐条比对。若调整了 Java 的候选深度、RRF 常数、通道权重或结果上限，运行评测时必须传入相同的 `--candidate-depth`、`--rrf-k`、`--keyword-weight`、`--semantic-weight` 和 `--result-limit`。
 
 ```powershell
 python .\\python\\evaluate_retrieval.py --input .\\python\\evaluation\\judgements.jsonl --k 10
