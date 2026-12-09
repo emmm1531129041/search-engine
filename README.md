@@ -23,7 +23,7 @@
 
 ```powershell
 # Java 与 Python 共用的数据库账号配置；建议使用仅授予本项目所需权限的账号。
-$env:DB_USERNAME = "search_engine"
+$env:DB_USERNAME = "你的 MySQL 用户名"
 $env:DB_PASSWORD = "替换为本机数据库密码"
 $env:MYSQL_USER = $env:DB_USERNAME
 $env:MYSQL_PASSWORD = $env:DB_PASSWORD
