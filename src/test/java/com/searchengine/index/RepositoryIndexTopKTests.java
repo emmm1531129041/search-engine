@@ -1,8 +1,12 @@
 package com.searchengine.index;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.searchengine.repository.entity.RepositoryEntity;
 import com.searchengine.repository.mapper.RepositoryMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -21,6 +25,13 @@ class RepositoryIndexTopKTests {
 
     @TempDir
     Path temporaryDirectory;
+
+    @BeforeAll
+    static void initializeMyBatisEntityMetadata() {
+        TableInfoHelper.initTableInfo(
+                new MapperBuilderAssistant(new MybatisConfiguration(), "test"),
+                RepositoryEntity.class);
+    }
 
     @Test
     void shouldReturnTheSameLeadingResultsWithoutMaterializingTheFullRanking() {
