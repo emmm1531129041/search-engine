@@ -16,13 +16,16 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sentence_transformers import SentenceTransformer
 
-from build_index import DEFAULT_INDEX_DIR, DEFAULT_MODEL_PATH
+from search_config import DEFAULT_INDEX_DIR, DEFAULT_MODEL_PATH
+
+
+MAX_QUERY_LENGTH = 512
 
 
 class SearchRequest(BaseModel):
     """文档搜索请求。"""
 
-    query: str = Field(min_length=1, description="用于语义搜索的输入词或语句")
+    query: str = Field(min_length=1, max_length=MAX_QUERY_LENGTH, description="用于语义搜索的输入词或语句")
     top_k: int = Field(default=5, ge=1, le=100, description="最多返回的文档数量")
 
 
@@ -96,6 +99,8 @@ class DocumentSearchEngine:
         normalized_query = " ".join(query.split())
         if not normalized_query:
             raise ValueError("查询内容不能为空")
+        if len(normalized_query) > MAX_QUERY_LENGTH:
+            raise ValueError(f"查询内容不能超过 {MAX_QUERY_LENGTH} 个字符")
 
         result_count = min(top_k, self.index.ntotal)
         with self._search_lock:
@@ -222,7 +227,7 @@ def get_search_engine(request: Request) -> DocumentSearchEngine:
 @app.get("/", response_model=list[SemanticSearchHit])
 def search_for_java(
     request: Request,
-    q: str = Query(min_length=1, description="Java 服务传入的搜索关键词"),
+    q: str = Query(min_length=1, max_length=MAX_QUERY_LENGTH, description="Java 服务传入的搜索关键词"),
 ) -> list[SemanticSearchHit]:
     """按照语义相关度返回数据库仓库主键和分数。"""
     try:
@@ -260,7 +265,7 @@ def search_documents(request_body: SearchRequest, request: Request) -> SearchRes
 @app.get("/search", response_model=SearchResponse)
 def search_documents_by_query(
     request: Request,
-    query: str = Query(min_length=1, description="用于语义搜索的输入词或语句"),
+    query: str = Query(min_length=1, max_length=MAX_QUERY_LENGTH, description="用于语义搜索的输入词或语句"),
     top_k: int = Query(default=5, ge=1, le=100),
 ) -> SearchResponse:
     """通过 URL 查询参数执行 README 文档语义搜索。"""
