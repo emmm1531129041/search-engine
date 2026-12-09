@@ -32,7 +32,7 @@ class RepositoryIndexServiceIntegrationTests {
     private RepositoryIndexService repositoryIndexService;
 
     /**
-     * 验证索引构建、词频排序和索引文件快速加载。
+     * 验证索引构建、BM25 排序和索引文件快速加载。
      */
     @Test
     void shouldBuildSearchAndReloadRepositoryIndex() {
@@ -46,10 +46,10 @@ class RepositoryIndexServiceIntegrationTests {
 
         assertTrue(indexedDocumentCount >= 2, "建立索引的文档数量不应少于测试文档数量");
         assertEquals(highFrequencyRepository.getId(), firstResults.get(0).documentId(),
-                "词频更高的文档应排在首位");
-        assertEquals(2, firstResults.get(0).frequency(), "首个文档的匹配词频应为 2");
+                "BM25 相关性更高的文档应排在首位");
+        assertTrue(firstResults.get(0).score() > firstResults.get(1).score(), "BM25 分数更高的文档应排在前面");
         assertEquals(lowFrequencyRepository.getId(), firstResults.get(1).documentId(),
-                "词频较低的文档应排在后面");
+                "BM25 相关性较低的文档应排在后面");
         assertTrue(repositoryIndexService.search("的 和 是").isEmpty(),
                 "只包含停用词的查询不应匹配任何文档");
         assertEquals(firstResults, repositoryIndexService.search("的 codexterm 和"),
