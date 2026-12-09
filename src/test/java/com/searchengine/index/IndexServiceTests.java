@@ -41,8 +41,8 @@ class IndexServiceTests {
                 new SemanticSearchResult(3L, 0.55));
         List<RepositoryEntity> repositories = List.of(createRepository(3), createRepository(2));
 
-        when(repositoryIndexService.search("数据结构")).thenReturn(indexResults);
-        when(repositoryIndexService.getCorpusFingerprint()).thenReturn("corpus-v1");
+        when(repositoryIndexService.searchWithMetadata("数据结构"))
+                .thenReturn(new RepositoryIndexSearchResponse(indexResults, "corpus-v1"));
         when(semanticSearchClient.search("数据结构"))
                 .thenReturn(new SemanticSearchResponse(semanticResults, "corpus-v1", "model-v1"));
         when(repositoryMapper.selectByIdsInOrder(List.of(3L, 2L))).thenReturn(repositories);
@@ -73,8 +73,8 @@ class IndexServiceTests {
                 new RepositorySearchResult(8L, 2, 1));
         List<RepositoryEntity> repositories = List.of(createRepository(7), createRepository(8));
 
-        when(repositoryIndexService.search("Redis")).thenReturn(indexResults);
-        when(repositoryIndexService.getCorpusFingerprint()).thenReturn("java-corpus-v1");
+        when(repositoryIndexService.searchWithMetadata("Redis"))
+                .thenReturn(new RepositoryIndexSearchResponse(indexResults, "java-corpus-v1"));
         when(semanticSearchClient.search("Redis")).thenReturn(new SemanticSearchResponse(
                 List.of(new SemanticSearchResult(99L, 0.99)),
                 "python-corpus-v2",
@@ -99,8 +99,8 @@ class IndexServiceTests {
                 repositoryIndexService, repositoryMapper, semanticSearchClient);
 
         List<RepositoryEntity> repositories = List.of(createRepository(11));
-        when(repositoryIndexService.search("Spring")).thenReturn(
-                List.of(new RepositorySearchResult(11L, 4, 2)));
+        when(repositoryIndexService.searchWithMetadata("Spring")).thenReturn(
+                new RepositoryIndexSearchResponse(List.of(new RepositorySearchResult(11L, 4, 2)), "corpus-v1"));
         when(semanticSearchClient.search("Spring"))
                 .thenThrow(new ResourceAccessException("Python service is offline"));
         when(repositoryMapper.selectByIdsInOrder(List.of(11L))).thenReturn(repositories);
@@ -108,8 +108,7 @@ class IndexServiceTests {
         List<RepositoryEntity> result = indexService.search("Spring");
 
         assertEquals(1, result.size());
-        assertEquals(11L, result.getFirst().getId());
-        verify(repositoryIndexService, never()).getCorpusFingerprint();
+        assertEquals(11L, result.get(0).getId());
         verify(repositoryMapper).selectByIdsInOrder(List.of(11L));
     }
 
@@ -124,7 +123,8 @@ class IndexServiceTests {
         IndexService indexService = new IndexService(
                 repositoryIndexService, repositoryMapper, semanticSearchClient);
 
-        when(repositoryIndexService.search("unknown")).thenReturn(List.of());
+        when(repositoryIndexService.searchWithMetadata("unknown"))
+                .thenReturn(new RepositoryIndexSearchResponse(List.of(), "corpus-v1"));
 
         assertEquals(List.of(), indexService.search("unknown"));
         verify(semanticSearchClient, never()).search("unknown");
