@@ -67,9 +67,16 @@ searchForm.addEventListener("submit", async (event) => {
   setLoading(true);
   clearFeedback();
   try {
-    await ensureJiebaReady();
-    const words = split(query, { mode: "Search", hmm: true });
-    const keywords = normalizeKeywords(words);
+    let keywords = [];
+    try {
+      await ensureJiebaReady();
+      const words = split(query, { mode: "Search", hmm: true });
+      keywords = normalizeKeywords(words);
+    } catch (highlightError) {
+      // 分词模块只用于前端高亮；加载失败不应阻断后端检索。
+      console.warn("Jieba 高亮模块不可用，继续执行普通搜索。", highlightError);
+    }
+
     const response = await fetch(`/api/search?query=${encodeURIComponent(query)}`, {
       headers: { Accept: "application/json" },
     });
