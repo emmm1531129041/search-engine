@@ -6,12 +6,11 @@ import hashlib
 import re
 import struct
 from pathlib import Path
-from typing import BinaryIO
 
 
 CORPUS_FINGERPRINT_VERSION = 1
 MODEL_FINGERPRINT_VERSION = 1
-EMBEDDING_PIPELINE_VERSION = "sentence-transformers-normalized-mean-pooling-v1"
+EMBEDDING_PIPELINE_VERSION = "sentence-transformers-encode-normalize-v1"
 
 # Java 端使用相同的 UTF-8 前缀和 big-endian 字段编码。
 CORPUS_FINGERPRINT_PREFIX = b"repository-readme-corpus-v1\\0"
