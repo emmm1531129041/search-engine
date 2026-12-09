@@ -99,11 +99,11 @@ Java 启动时会自动重建旧格式或损坏的倒排索引。Java 与 Python
 在项目根目录执行：
 
 ```powershell
-# 不依赖 MySQL / Gitee 的单元测试
-.\mvnw.cmd -Dtest=IndexServiceTests,IndexStorageTests,RepositoryIndexFingerprintTests,StopwordServiceTests,RepositoryBatchSyncRunnerTests,RepositoryControllerTests,RepositorySearchResponseTests,SearchControllerTests test
+# 不依赖 MySQL / Gitee 的 Java 单元测试
+.\mvnw.cmd -Dtest=IndexServiceTests,ReciprocalRankFusionTests,Bm25ScorerTests,RepositoryIndexTopKTests,RepositoryIndexPersistenceTests,IndexStorageTests,RepositoryIndexFingerprintTests,StopwordServiceTests,RepositoryBatchSyncRunnerTests,RepositoryControllerTests,RepositorySearchResponseTests,SearchControllerTests,SearchEvaluationControllerTests test
 
-# Python 语法检查与指纹单元测试
-python -m py_compile python/index_fingerprint.py python/search_config.py python/build_index.py python/search_server.py python/retrieval_metrics.py python/evaluate_retrieval.py python/collect_retrieval_candidates.py python/retrieval_metrics.py python/evaluate_retrieval.py
+# Python 语法检查与离线评测单元测试
+python -m py_compile python/index_fingerprint.py python/search_config.py python/build_index.py python/search_server.py python/retrieval_metrics.py python/evaluate_retrieval.py python/collect_retrieval_candidates.py
 python -m unittest discover -s python/tests -v
 ```
 
