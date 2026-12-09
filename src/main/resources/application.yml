@@ -27,15 +27,14 @@ search:
     rrf-k: ${SEARCH_RRF_K:60}
     keyword-weight: ${SEARCH_KEYWORD_WEIGHT:1.0}
     semantic-weight: ${SEARCH_SEMANTIC_WEIGHT:1.0}
+  index:
+    file-path: data/repository-index.bin
+    io-buffer-size: 65536
 
 # MyBatis-Plus 的基础映射配置。
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
-
-  index:
-    file-path: data/repository-index.bin
-    io-buffer-size: 65536
 
 # Gitee 开放接口的连接配置。
 gitee:
