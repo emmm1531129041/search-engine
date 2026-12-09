@@ -27,7 +27,15 @@ def parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def load_judgements(path: Path) -> tuple[dict[str, dict[int, int]], dict[str, dict[str, list[int]]]]:
+def load_judgements(
+    path: Path,
+    *,
+    candidate_depth: int,
+    rrf_k: int,
+    keyword_weight: float,
+    semantic_weight: float,
+    result_limit: int,
+) -> tuple[dict[str, dict[int, int]], dict[str, dict[str, list[int]]]]:
     qrels: dict[str, dict[int, int]] = {}
     runs: dict[str, dict[str, list[int]]] = {
         "keyword": {},
@@ -55,11 +63,11 @@ def load_judgements(path: Path) -> tuple[dict[str, dict[int, int]], dict[str, di
             runs["rrf"][query] = reciprocal_rank_fusion(
                 keyword_ids,
                 semantic_ids,
-                candidate_depth=arguments.candidate_depth,
-                rrf_k=arguments.rrf_k,
-                keyword_weight=arguments.keyword_weight,
-                semantic_weight=arguments.semantic_weight,
-                result_limit=arguments.result_limit,
+                candidate_depth=candidate_depth,
+                rrf_k=rrf_k,
+                keyword_weight=keyword_weight,
+                semantic_weight=semantic_weight,
+                result_limit=result_limit,
             )
     if not qrels:
         raise ValueError("评测文件为空")
@@ -67,9 +75,15 @@ def load_judgements(path: Path) -> tuple[dict[str, dict[int, int]], dict[str, di
 
 
 def main() -> None:
-    global arguments
     arguments = parse_arguments()
-    qrels, runs = load_judgements(arguments.input)
+    qrels, runs = load_judgements(
+        arguments.input,
+        candidate_depth=arguments.candidate_depth,
+        rrf_k=arguments.rrf_k,
+        keyword_weight=arguments.keyword_weight,
+        semantic_weight=arguments.semantic_weight,
+        result_limit=arguments.result_limit,
+    )
     report = evaluate_runs(qrels, runs, k=arguments.k)
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
