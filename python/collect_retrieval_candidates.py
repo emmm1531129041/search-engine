@@ -39,6 +39,7 @@ def collect_query(base_url: str, query: str, timeout: float) -> dict[str, object
         "relevance": {},
         "keyword_ids": payload.get("keywordCandidateIds", []),
         "semantic_ids": payload.get("semanticCandidateIds", []),
+        "rrf_ids": payload.get("fusedCandidateIds", []),
         "corpus_consistent": bool(payload.get("corpusConsistent", False)),
         "semantic_available": bool(payload.get("semanticAvailable", False)),
         "candidate_depth": int(payload.get("candidateDepth", 0)),
@@ -54,6 +55,8 @@ def main() -> None:
     ]
     if not queries:
         raise ValueError("查询文件中没有有效查询")
+    if len(set(queries)) != len(queries):
+        raise ValueError("查询文件中包含重复查询，请先去重")
 
     arguments.output.parent.mkdir(parents=True, exist_ok=True)
     with arguments.output.open("w", encoding="utf-8", newline="\n") as output_file:
