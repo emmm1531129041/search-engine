@@ -222,13 +222,8 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     private List<RepositorySearchResult> mergePostings(
             PriorityQueue<PostingCursor> mergeQueue,
             int resultLimit) {
-        Comparator<RepositorySearchResult> bestFirst = Comparator
-                .comparingInt(RepositorySearchResult::frequency).reversed()
-                .thenComparing(Comparator.comparingInt(RepositorySearchResult::matchedTermCount).reversed())
-                .thenComparingLong(RepositorySearchResult::documentId);
-        // 堆顶始终保留当前 Top-N 中最差的一条，避免把所有命中文档都放入结果列表后再排序。
-        PriorityQueue<RepositorySearchResult> topResults = new PriorityQueue<>(
-                Math.min(resultLimit, 1_024), bestFirst.reversed());
+        // 有界收集器只保留当前排名最高的 Top-N 条结果。
+        RepositorySearchResultTopK topResults = new RepositorySearchResultTopK(resultLimit);
 
         while (!mergeQueue.isEmpty()) {
             long documentId = mergeQueue.peek().current().documentId();
@@ -246,15 +241,10 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
 
             RepositorySearchResult candidate =
                     new RepositorySearchResult(documentId, totalFrequency, matchedTermCount);
-            if (topResults.size() < resultLimit) {
-                topResults.offer(candidate);
-            } else if (bestFirst.compare(candidate, topResults.peek()) < 0) {
-                topResults.poll();
-                topResults.offer(candidate);
-            }
+            topResults.add(candidate);
         }
 
-        return topResults.stream().sorted(bestFirst).toList();
+        return topResults.results();
     }
 
     /**
