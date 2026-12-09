@@ -124,7 +124,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
                 }
                 lastDocumentId = documentId;
                 String readme = repository.getReadme();
-                if (!StringUtils.hasText(readme)) {
+                if (!hasCorpusContent(readme)) {
                     continue;
                 }
 
@@ -246,6 +246,23 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
             results.add(new RepositorySearchResult(documentId, totalFrequency, matchedTermCount));
         }
         return results;
+    }
+
+    /**
+     * 判断 README 是否包含非 ASCII 空白内容，与 Python 构建端的规范化规则保持一致。
+     */
+    private boolean hasCorpusContent(String readme) {
+        if (readme == null) {
+            return false;
+        }
+        for (int index = 0; index < readme.length(); index++) {
+            char character = readme.charAt(index);
+            if (character != ' ' && character != '\\t' && character != '\\n'
+                    && character != '\\r' && character != '\\f' && character != '\\u000B') {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
