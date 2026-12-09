@@ -12,10 +12,16 @@ from typing import Iterator
 import faiss
 import numpy as np
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sentence_transformers import SentenceTransformer
 
+from index_fingerprint import (
+    CORPUS_FINGERPRINT_VERSION,
+    MODEL_FINGERPRINT_VERSION,
+    calculate_file_sha256,
+    calculate_model_fingerprint,
+)
 from search_config import DEFAULT_INDEX_DIR, DEFAULT_MODEL_PATH
 
 
@@ -57,6 +63,8 @@ class HealthResponse(BaseModel):
     dimension: int
     model_path: str
     index_path: str
+    corpus_fingerprint: str
+    model_fingerprint: str
 
 
 class SemanticSearchHit(BaseModel):
@@ -74,9 +82,15 @@ class DocumentSearchEngine:
         self.model_path = model_path.resolve()
         self.index_dir = index_dir.resolve()
         self.metadata = self._load_metadata()
+        self._validate_manifest()
         self.index = self._load_index()
         self.documents = self._load_documents()
         self._validate_index_files()
+        self.model_fingerprint = calculate_model_fingerprint(self.model_path)
+        if self.model_fingerprint != str(self.metadata["model_fingerprint"]):
+            raise ValueError(
+                "当前模型文件与构建 FAISS 索引时使用的模型不一致；请使用原模型或重新构建索引"
+            )
         self.model = SentenceTransformer(
             str(self.model_path),
             device=os.getenv("SEARCH_DEVICE", "cpu"),
@@ -146,6 +160,34 @@ class DocumentSearchEngine:
             raise FileNotFoundError(f"索引元数据不存在: {metadata_path}")
         return json.loads(metadata_path.read_text(encoding="utf-8"))
 
+    def _validate_manifest(self) -> None:
+        """校验 manifest 版本、文件名、指纹和工件摘要。"""
+        if self.metadata.get("manifest_version") != 2:
+            raise ValueError("FAISS 索引 manifest 版本过旧或不受支持，请重新构建向量索引")
+        if self.metadata.get("corpus_fingerprint_version") != CORPUS_FINGERPRINT_VERSION:
+            raise ValueError("README 语料指纹算法版本不受支持，请重新构建向量索引")
+        if self.metadata.get("model_fingerprint_version") != MODEL_FINGERPRINT_VERSION:
+            raise ValueError("Embedding 模型指纹算法版本不受支持，请重新构建向量索引")
+
+        for field_name in ("index_file", "documents_file"):
+            file_name = self.metadata.get(field_name)
+            if not isinstance(file_name, str) or Path(file_name).name != file_name:
+                raise ValueError(f"manifest 中的 {field_name} 文件名非法")
+
+        for field_name in ("corpus_fingerprint", "model_fingerprint", "index_sha256", "documents_sha256"):
+            value = self.metadata.get(field_name)
+            if not isinstance(value, str) or len(value) != 64:
+                raise ValueError(f"manifest 中的 {field_name} 缺失或格式非法")
+            try:
+                int(value, 16)
+            except ValueError as exception:
+                raise ValueError(f"manifest 中的 {field_name} 不是有效 SHA-256") from exception
+
+        if calculate_file_sha256(self.index_path) != self.metadata["index_sha256"]:
+            raise ValueError("FAISS 索引文件 SHA-256 校验失败")
+        if calculate_file_sha256(self.documents_path) != self.metadata["documents_sha256"]:
+            raise ValueError("FAISS 文档映射文件 SHA-256 校验失败")
+
     def _load_index(self) -> faiss.Index:
         """通过 Python 字节接口加载索引，以兼容 Windows 中文路径。"""
         if not self.index_path.is_file():
@@ -187,6 +229,8 @@ class DocumentSearchEngine:
             raise ValueError(
                 f"索引维度不一致: metadata={metadata_dimension}, faiss={self.index.d}"
             )
+        if not str(self.metadata["corpus_fingerprint"]):
+            raise ValueError("manifest 缺少 README 语料指纹")
 
     @staticmethod
     def _read_json_lines(path: Path) -> Iterator[dict[str, object]]:
@@ -227,14 +271,18 @@ def get_search_engine(request: Request) -> DocumentSearchEngine:
 @app.get("/", response_model=list[SemanticSearchHit])
 def search_for_java(
     request: Request,
+    response: Response,
     q: str = Query(min_length=1, max_length=MAX_QUERY_LENGTH, description="Java 服务传入的搜索关键词"),
 ) -> list[SemanticSearchHit]:
-    """按照语义相关度返回数据库仓库主键和分数。"""
+    """按照语义相关度返回数据库仓库主键和分数，并通过响应头暴露索引身份。"""
     try:
-        response = get_search_engine(request).search(q, 1_000)
+        engine = get_search_engine(request)
+        response.headers["X-Index-Corpus-Fingerprint"] = str(engine.metadata["corpus_fingerprint"])
+        response.headers["X-Index-Model-Fingerprint"] = engine.model_fingerprint
+        search_response = engine.search(q, 1_000)
         return [
             SemanticSearchHit(id=result.repository_db_id, score=result.score)
-            for result in response.results
+            for result in search_response.results
         ]
     except ValueError as exception:
         raise HTTPException(status_code=422, detail=str(exception)) from exception
@@ -250,6 +298,8 @@ def health(request: Request) -> HealthResponse:
         dimension=engine.index.d,
         model_path=str(engine.model_path),
         index_path=str(engine.index_path),
+        corpus_fingerprint=str(engine.metadata["corpus_fingerprint"]),
+        model_fingerprint=engine.model_fingerprint,
     )
 
 
