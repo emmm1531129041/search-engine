@@ -42,9 +42,15 @@ public class SemanticSearchClient {
      * @param query 搜索关键词
      * @return 语义结果及其语料、模型指纹
      */
-    public SemanticSearchResponse search(String query) {
+    public SemanticSearchResponse search(String query, int topK) {
+        if (topK < 1 || topK > 1_000) {
+            throw new IllegalArgumentException("语义检索 topK 必须在 1 到 1000 之间");
+        }
         ResponseEntity<SemanticSearchResult[]> response = restClient.get()
-                .uri(uriBuilder -> uriBuilder.path("/").queryParam("q", query).build())
+                .uri(uriBuilder -> uriBuilder.path("/")
+                        .queryParam("q", query)
+                        .queryParam("top_k", topK)
+                        .build())
                 .accept(MediaType.APPLICATION_JSON)
                 .retrieve()
                 .toEntity(SemanticSearchResult[].class);
