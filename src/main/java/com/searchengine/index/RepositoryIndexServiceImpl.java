@@ -188,7 +188,11 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
      * {@inheritDoc}
      */
     @Override
-    public RepositoryIndexSearchResponse searchWithMetadata(String query) {
+    public RepositoryIndexSearchResponse searchWithMetadata(String query, int limit) {
+        if (limit < 1) {
+            throw new IllegalArgumentException("关键词检索结果数量必须大于 0");
+        }
+
         IndexSnapshot snapshot = inMemorySnapshot;
         if (!StringUtils.hasText(query)) {
             return new RepositoryIndexSearchResponse(List.of(), snapshot.corpusFingerprint());
@@ -205,11 +209,7 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
             }
         }
 
-        List<RepositorySearchResult> results = mergePostings(mergeQueue);
-        results.sort(Comparator
-                .comparingInt(RepositorySearchResult::frequency).reversed()
-                .thenComparing(Comparator.comparingInt(RepositorySearchResult::matchedTermCount).reversed())
-                .thenComparingLong(RepositorySearchResult::documentId));
+        List<RepositorySearchResult> results = mergePostings(mergeQueue, limit);
         return new RepositoryIndexSearchResponse(results, snapshot.corpusFingerprint());
     }
 
@@ -219,8 +219,17 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
      * @param mergeQueue 每个倒排链的游标队列
      * @return 已合并的文档词频结果
      */
-    private List<RepositorySearchResult> mergePostings(PriorityQueue<PostingCursor> mergeQueue) {
-        List<RepositorySearchResult> results = new ArrayList<>();
+    private List<RepositorySearchResult> mergePostings(
+            PriorityQueue<PostingCursor> mergeQueue,
+            int resultLimit) {
+        Comparator<RepositorySearchResult> bestFirst = Comparator
+                .comparingInt(RepositorySearchResult::frequency).reversed()
+                .thenComparing(Comparator.comparingInt(RepositorySearchResult::matchedTermCount).reversed())
+                .thenComparingLong(RepositorySearchResult::documentId);
+        // 堆顶始终保留当前 Top-N 中最差的一条，避免把所有命中文档都放入结果列表后再排序。
+        PriorityQueue<RepositorySearchResult> topResults = new PriorityQueue<>(
+                Math.min(resultLimit, 1_024), bestFirst.reversed());
+
         while (!mergeQueue.isEmpty()) {
             long documentId = mergeQueue.peek().current().documentId();
             int totalFrequency = 0;
@@ -234,9 +243,18 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
                     mergeQueue.offer(cursor);
                 }
             }
-            results.add(new RepositorySearchResult(documentId, totalFrequency, matchedTermCount));
+
+            RepositorySearchResult candidate =
+                    new RepositorySearchResult(documentId, totalFrequency, matchedTermCount);
+            if (topResults.size() < resultLimit) {
+                topResults.offer(candidate);
+            } else if (bestFirst.compare(candidate, topResults.peek()) < 0) {
+                topResults.poll();
+                topResults.offer(candidate);
+            }
         }
-        return results;
+
+        return topResults.stream().sorted(bestFirst).toList();
     }
 
     /**
