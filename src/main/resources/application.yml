@@ -19,6 +19,15 @@ semantic:
     connect-timeout: ${SEMANTIC_SEARCH_CONNECT_TIMEOUT:3s}
     read-timeout: ${SEMANTIC_SEARCH_READ_TIMEOUT:30s}
 
+# 双路召回与 RRF 融合配置。
+search:
+  hybrid:
+    candidate-depth: ${SEARCH_CANDIDATE_DEPTH:100}
+    result-limit: ${SEARCH_RESULT_LIMIT:100}
+    rrf-k: ${SEARCH_RRF_K:60}
+    keyword-weight: ${SEARCH_KEYWORD_WEIGHT:1.0}
+    semantic-weight: ${SEARCH_SEMANTIC_WEIGHT:1.0}
+
 # MyBatis-Plus 的基础映射配置。
 mybatis-plus:
   configuration:
