@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, TextIO
@@ -16,6 +17,16 @@ import torch
 from pymysql.cursors import SSCursor
 from sentence_transformers import SentenceTransformer
 
+from index_fingerprint import (
+    CORPUS_FINGERPRINT_VERSION,
+    EMBEDDING_PIPELINE_VERSION,
+    MODEL_FINGERPRINT_VERSION,
+    calculate_file_sha256,
+    calculate_model_fingerprint,
+    new_corpus_digest,
+    normalize_readme,
+    update_corpus_fingerprint,
+)
 from search_config import DEFAULT_INDEX_DIR, DEFAULT_MODEL_PATH
 
 # 一并读取数据库主键和仓库信息，保证向量结果能够稳定关联回数据库。
@@ -98,7 +109,8 @@ def read_repository_batches(
 
             records: list[dict[str, object]] = []
             for row in rows:
-                readme = normalize_readme(str(row[3]))
+                raw_readme = str(row[3])
+                readme = normalize_readme(raw_readme)
                 if readme:
                     records.append(
                         {
@@ -106,16 +118,12 @@ def read_repository_batches(
                             "full_name": str(row[1]),
                             "html_url": str(row[2]),
                             "readme": readme,
+                            "raw_readme": raw_readme,
                             "repository_id": int(row[4]) if row[4] is not None else None,
                         }
                     )
             if records:
                 yield records
-
-
-def normalize_readme(readme: str) -> str:
-    """将连续空白字符压缩为单个空格。"""
-    return " ".join(readme.split())
 
 
 def encode_documents(
@@ -170,16 +178,20 @@ def validate_persisted_index(
 def build_vector_index(arguments: argparse.Namespace) -> dict[str, object]:
     """读取数据库、编码 README、构建索引并持久化到目标目录。"""
     arguments.index_dir.mkdir(parents=True, exist_ok=True)
-    index_path = arguments.index_dir / "repository_readme.faiss"
-    documents_path = arguments.index_dir / "repository_readme_documents.jsonl"
+    generation_id = uuid.uuid4().hex
+    index_path = arguments.index_dir / f"repository_readme.{generation_id}.faiss"
+    documents_path = arguments.index_dir / f"repository_readme_documents.{generation_id}.jsonl"
     metadata_path = arguments.index_dir / "repository_readme_metadata.json"
     temporary_index_path = index_path.with_suffix(index_path.suffix + ".tmp")
     temporary_documents_path = documents_path.with_suffix(documents_path.suffix + ".tmp")
-    temporary_metadata_path = metadata_path.with_suffix(metadata_path.suffix + ".tmp")
+    temporary_metadata_path = metadata_path.with_name(
+        f".{metadata_path.name}.{generation_id}.tmp"
+    )
 
     device = resolve_device(arguments.device)
     print(f"正在从本地目录加载模型: {arguments.model_path}")
     print(f"向量计算设备: {device}")
+    model_fingerprint = calculate_model_fingerprint(arguments.model_path)
     model = SentenceTransformer(
         str(arguments.model_path),
         device=device,
@@ -188,10 +200,17 @@ def build_vector_index(arguments: argparse.Namespace) -> dict[str, object]:
 
     vector_index: faiss.Index | None = None
     document_count = 0
+    corpus_digest = new_corpus_digest()
     connection = open_database_connection(arguments)
     try:
         with temporary_documents_path.open("w", encoding="utf-8", newline="\n") as mapping_output:
             for records in read_repository_batches(connection, arguments.fetch_size):
+                for record in records:
+                    update_corpus_fingerprint(
+                        corpus_digest,
+                        int(record["repository_db_id"]),
+                        str(record["raw_readme"]),
+                    )
                 documents = [str(record["readme"]) for record in records]
                 vectors = encode_documents(model, documents, arguments.batch_size)
                 if vector_index is None:
@@ -209,10 +228,20 @@ def build_vector_index(arguments: argparse.Namespace) -> dict[str, object]:
 
     serialized_index = faiss.serialize_index(vector_index)
     temporary_index_path.write_bytes(serialized_index.tobytes())
+    corpus_fingerprint = corpus_digest.hexdigest()
     metadata = {
+        "manifest_version": 2,
+        "generation_id": generation_id,
+        "corpus_fingerprint_version": CORPUS_FINGERPRINT_VERSION,
+        "corpus_fingerprint": corpus_fingerprint,
+        "model_fingerprint_version": MODEL_FINGERPRINT_VERSION,
+        "model_fingerprint": model_fingerprint,
+        "embedding_pipeline_version": EMBEDDING_PIPELINE_VERSION,
         "model_path": str(arguments.model_path.resolve()),
         "index_file": index_path.name,
         "documents_file": documents_path.name,
+        "index_sha256": calculate_file_sha256(temporary_index_path),
+        "documents_sha256": calculate_file_sha256(temporary_documents_path),
         "mapping_key": "repository_db_id",
         "index_type": "IndexFlatIP",
         "similarity": "cosine",
@@ -227,11 +256,12 @@ def build_vector_index(arguments: argparse.Namespace) -> dict[str, object]:
         encoding="utf-8",
     )
 
-    # 所有临时文件生成成功后再替换正式文件，避免中途失败破坏可用索引。
+    # 新一代工件使用独立文件名；最后原子替换 manifest，作为整代索引的提交点。
+    # 构建或替换中途失败时，旧 manifest 仍指向完整的上一代索引。
+    validate_persisted_index(temporary_index_path, document_count, vector_index.d)
     os.replace(temporary_index_path, index_path)
     os.replace(temporary_documents_path, documents_path)
     os.replace(temporary_metadata_path, metadata_path)
-    validate_persisted_index(index_path, document_count, vector_index.d)
     return metadata
 
 
