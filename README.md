@@ -77,12 +77,27 @@ $env:GITEE_ACCESS_TOKEN="替换成新令牌"
 
 ## 📦 生成 Python 向量索引
 
-数据库批量同步和 Java 索引完成后，再单独执行一次向量生成。拥有 NVIDIA CUDA 环境时使用 GPU：
+数据库批量同步和 Java 索引完成后，再单独执行一次向量生成。当前版本使用带语料指纹、模型指纹和文件 SHA-256 的 manifest v2；旧版固定文件名索引不会被新服务接受，升级后需要重新构建一次 FAISS 索引。拥有 NVIDIA CUDA 环境时使用 GPU：
 
 ```powershell
 .\python\.venv\Scripts\python.exe .\python\build_index.py --device cuda
 ```
 
-没有 CUDA 时把 `cuda` 改为 `cpu`。构建脚本与 Python 服务读取相同的 `MODEL_PATH`、`INDEX_DIR` 环境变量。向量生成完成后重启 Python 服务，使它加载新的索引文件。
+没有 CUDA 时把 `cuda` 改为 `cpu`。构建脚本与 Python 服务读取相同的 `MODEL_PATH`、`INDEX_DIR` 环境变量。向量生成完成后重启 Python 服务，使它加载新的索引文件。新索引采用独立 generation 文件名，最后原子替换 manifest；构建失败时旧 manifest 仍指向上一代完整索引。不要手动混用不同 generation 的 FAISS 文件和 JSONL 映射文件。
+
+### 索引一致性检查
+
+Java 启动时会自动重建旧格式或损坏的倒排索引。Java 与 Python 每次双路检索前会比较同一批 README 的 SHA-256 语料指纹；指纹不一致或 Python 服务不可用时，系统会退回 Java 关键词检索，不会把两套不同语料的 ID 强行取交集。Python 启动时还会校验模型文件指纹、索引文件摘要、映射文件摘要和 generation ID。
+
+修改或同步数据库 README 后，应先重建 Java 倒排索引，再运行上面的 Python 向量构建命令，最后重启 Python 服务。两路索引不一致期间，关键词检索仍可用，但语义融合会暂时停用。
+
+### 自动化测试
+
+在项目根目录执行：
+
+```powershell
+.\\mvnw.cmd test
+python -m unittest discover -s python/tests
+```
 
 建议先用 20 个用户验证数据质量和耗时，再扩大到 100，最后扩大到 500；这一步是在已有模型上生成向量与 FAISS 索引，并不是从零训练语言模型。
