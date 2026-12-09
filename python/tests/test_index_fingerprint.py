@@ -28,6 +28,10 @@ def fingerprint(records: list[tuple[int, str]]) -> str:
 class CorpusFingerprintTests(unittest.TestCase):
     def test_same_order_and_content_produce_same_fingerprint(self) -> None:
         records = [(1, "# Java\nSpring Boot"), (9, "Redis 与 MySQL")]
+        self.assertEqual(
+            fingerprint(records),
+            "6bfa757807c5e633f6fb5ce54a2b70faf4c63ed0db331b3e878a91a7b76382ae",
+        )
         self.assertEqual(fingerprint(records), fingerprint(records))
 
     def test_fingerprint_changes_when_id_content_or_order_changes(self) -> None:
