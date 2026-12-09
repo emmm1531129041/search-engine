@@ -51,6 +51,10 @@ def load_judgements(
                 query = str(row["query"]).strip()
                 if not query or query in qrels:
                     raise ValueError("query must be non-empty and unique")
+                if row.get("semantic_available") is False:
+                    raise ValueError("Python 语义服务不可用，不能评估双路融合")
+                if row.get("corpus_consistent") is False:
+                    raise ValueError("Java 与 Python 语料指纹不一致，不能评估双路融合")
                 relevance = {int(key): int(value) for key, value in row["relevance"].items()}
                 keyword_ids = [int(value) for value in row["keyword_ids"]]
                 semantic_ids = [int(value) for value in row["semantic_ids"]]
