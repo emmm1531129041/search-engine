@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -18,6 +19,7 @@ from sentence_transformers import SentenceTransformer
 
 from index_fingerprint import (
     CORPUS_FINGERPRINT_VERSION,
+    EMBEDDING_PIPELINE_VERSION,
     MODEL_FINGERPRINT_VERSION,
     calculate_file_sha256,
     calculate_model_fingerprint,
@@ -168,11 +170,28 @@ class DocumentSearchEngine:
             raise ValueError("README 语料指纹算法版本不受支持，请重新构建向量索引")
         if self.metadata.get("model_fingerprint_version") != MODEL_FINGERPRINT_VERSION:
             raise ValueError("Embedding 模型指纹算法版本不受支持，请重新构建向量索引")
+        if self.metadata.get("embedding_pipeline_version") != EMBEDDING_PIPELINE_VERSION:
+            raise ValueError("Embedding 推理流程版本不一致，请重新构建向量索引")
+        if self.metadata.get("index_type") != "IndexFlatIP":
+            raise ValueError("当前 FAISS 索引类型不受支持")
+        if self.metadata.get("similarity") != "cosine" or self.metadata.get("normalized_vectors") is not True:
+            raise ValueError("FAISS 索引相似度配置不兼容")
+
+        generation_id = self.metadata.get("generation_id")
+        if not isinstance(generation_id, str) or re.fullmatch(r"[0-9a-f]{32}", generation_id) is None:
+            raise ValueError("manifest 中的 generation_id 非法")
 
         for field_name in ("index_file", "documents_file"):
             file_name = self.metadata.get(field_name)
             if not isinstance(file_name, str) or Path(file_name).name != file_name:
                 raise ValueError(f"manifest 中的 {field_name} 文件名非法")
+
+        expected_index_file = f"repository_readme.{generation_id}.faiss"
+        expected_documents_file = f"repository_readme_documents.{generation_id}.jsonl"
+        if self.metadata.get("index_file") != expected_index_file:
+            raise ValueError("manifest 的 FAISS 文件与 generation_id 不匹配")
+        if self.metadata.get("documents_file") != expected_documents_file:
+            raise ValueError("manifest 的文档映射文件与 generation_id 不匹配")
 
         for field_name in ("corpus_fingerprint", "model_fingerprint", "index_sha256", "documents_sha256"):
             value = self.metadata.get(field_name)
