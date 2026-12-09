@@ -8,7 +8,8 @@
 
 ## ✨ 实现亮点
 
-- 🔍 **双路召回**：Java 倒排索引与 Python / FAISS 分别返回可配置深度的关键词、语义候选；关键词通道使用有界 Top-K 堆，避免为有限候选集保存全部命中结果。
+- 🔍 **关键词召回**：Java 倒排索引使用 BM25 排序，结合词项稀有度、词频饱和和文档长度归一化；通过有界 Top-K 堆控制候选结果内存。默认参数为 k1=1.2、b=0.75。
+- 🧠 **语义召回**：Python / FAISS 根据 README Embedding 返回可配置深度的语义候选。
 - 🧩 **结果融合**：使用加权 Reciprocal Rank Fusion（RRF）融合两路排名，不再强制取交集；只命中单一路的候选也能保留，关键词无命中时仍可执行语义检索。
 - 🔄 **批量同步**：以 Gitee 仓库 ID 更新或新增数据，支持失败重试与断点续跑；同步到新增用户数据后，Java 倒排索引自动重建并热更新。FAISS 向量索引单独构建。
 
@@ -16,6 +17,7 @@
 
 - [Java 混合检索与 RRF 融合](src/main/java/com/searchengine/index/IndexService.java)
 - [RRF 排名融合实现](src/main/java/com/searchengine/index/ReciprocalRankFusion.java)
+- [BM25 评分实现](src/main/java/com/searchengine/index/Bm25Scorer.java)
 - [Python 向量索引构建](python/build_index.py)
 
 ## ⚙️ 环境变量配置
@@ -78,7 +80,7 @@ $env:GITEE_ACCESS_TOKEN="替换成新令牌"
 
 ## 📦 生成 Python 向量索引
 
-数据库批量同步和 Java 索引完成后，再单独执行一次向量生成。当前版本使用带语料指纹、模型指纹和文件 SHA-256 的 manifest v2；旧版固定文件名索引不会被新服务接受，升级后需要重新构建一次 FAISS 索引。拥有 NVIDIA CUDA 环境时使用 GPU：
+数据库批量同步和 Java 索引完成后，再单独执行一次向量生成。当前 Python 版本使用带语料指纹、模型指纹和文件 SHA-256 的 manifest v2；Java 倒排索引升级到二进制格式 v4，新增文档长度统计以支持 BM25。旧版索引会被识别为不兼容，升级后需要重新构建 Java 倒排索引和 FAISS 向量索引。拥有 NVIDIA CUDA 环境时使用 GPU：
 
 ```powershell
 .\python\.venv\Scripts\python.exe .\python\build_index.py --device cuda
@@ -88,9 +90,9 @@ $env:GITEE_ACCESS_TOKEN="替换成新令牌"
 
 ### 索引一致性检查
 
-Java 启动时会自动重建旧格式或损坏的倒排索引。Java 与 Python 每次双路检索前会比较同一批 README 的 SHA-256 语料指纹；指纹不一致或 Python 服务不可用时，系统会退回 Java 关键词检索，不会把两套不同语料的 ID 强行取交集。Python 启动时还会校验模型文件指纹、索引文件摘要、映射文件摘要和 generation ID。
+Java 启动时会自动重建旧格式或损坏的倒排索引。Java 与 Python 每次双路检索前会比较同一批 README 的 SHA-256 语料指纹；指纹不一致或 Python 服务不可用时，系统会退回 BM25 关键词检索，不会融合两套不同语料的排名。Python 启动时还会校验模型文件指纹、索引文件摘要、映射文件摘要和 generation ID。
 
-修改或同步数据库 README 后，应先重建 Java 倒排索引，再运行上面的 Python 向量构建命令，最后重启 Python 服务。两路索引不一致期间，关键词检索仍可用，但语义融合会暂时停用。
+修改或同步数据库 README 后，应先重建 Java 倒排索引，再运行上面的 Python 向量构建命令，最后重启 Python 服务。两路索引不一致期间，BM25 关键词检索仍可用，但语义融合会暂时停用。
 
 ### 自动化测试
 
@@ -101,10 +103,28 @@ Java 启动时会自动重建旧格式或损坏的倒排索引。Java 与 Python
 .\mvnw.cmd -Dtest=IndexServiceTests,IndexStorageTests,RepositoryIndexFingerprintTests,StopwordServiceTests,RepositoryBatchSyncRunnerTests,RepositoryControllerTests,RepositorySearchResponseTests,SearchControllerTests test
 
 # Python 语法检查与指纹单元测试
-python -m py_compile python/index_fingerprint.py python/search_config.py python/build_index.py python/search_server.py
+python -m py_compile python/index_fingerprint.py python/search_config.py python/build_index.py python/search_server.py python/retrieval_metrics.py python/evaluate_retrieval.py
 python -m unittest discover -s python/tests -v
 ```
 
 完整的 `mvnw test` 还会运行数据库和 Gitee 接口集成测试，需要先准备 MySQL 测试库并确保 Gitee 测试接口可访问。
+
+### 检索质量评测
+
+项目提供离线评测工具，支持 Precision@K、Recall@K、MRR、MAP 和 NDCG@K，并可对比关键词、语义及 RRF 三种排名。评测数据需要来自真实查询和人工相关性标注，不要用合成结果代替实际效果。
+
+每行一个查询，保存为 JSONL，例如：
+
+```json
+{"query":"Redis 缓存","relevance":{"101":3,"205":1},"keyword_ids":[101,300,205],"semantic_ids":[205,101,420]}
+```
+
+相关性等级建议统一为：0 不相关、1 有一定关联、2 有用、3 高度相关。候选 ID 列表必须按各检索通道实际返回的排名顺序填写。
+
+```powershell
+python .\\python\\evaluate_retrieval.py --input .\\python\\evaluation\\judgements.jsonl --k 10
+```
+
+评测结果用于判断 RRF 和后续排序调整是否真的改善了检索质量。没有真实标注数据之前，只能验证算法实现，不能宣称 Recall 或 NDCG 已经提升。
 
 建议先用 20 个用户验证数据质量和耗时，再扩大到 100，最后扩大到 500；这一步是在已有模型上生成向量与 FAISS 索引，并不是从零训练语言模型。
