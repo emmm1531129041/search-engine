@@ -53,7 +53,8 @@ public class IndexService {
             return List.of();
         }
 
-        List<Long> indexIds = repositoryIndexService.search(query).stream()
+        RepositoryIndexSearchResponse keywordResponse = repositoryIndexService.searchWithMetadata(query);
+        List<Long> indexIds = keywordResponse.results().stream()
                 .limit(MAX_RESULT_COUNT)
                 .map(RepositorySearchResult::documentId)
                 .distinct()
@@ -70,7 +71,7 @@ public class IndexService {
             return repositoryMapper.selectByIdsInOrder(indexIds);
         }
 
-        String javaCorpusFingerprint = repositoryIndexService.getCorpusFingerprint();
+        String javaCorpusFingerprint = keywordResponse.corpusFingerprint();
         if (!StringUtils.hasText(javaCorpusFingerprint)
                 || !javaCorpusFingerprint.equals(semanticResponse.corpusFingerprint())) {
             LOGGER.warn(
