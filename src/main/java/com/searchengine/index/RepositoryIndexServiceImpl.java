@@ -45,6 +45,9 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     /** 防止损坏文件声明过大的集合长度。 */
     private static final int MAX_COLLECTION_SIZE = 10_000_000;
 
+    /** 重建索引时每批读取的 README 数量，避免一次性加载全部正文。 */
+    private static final int REBUILD_BATCH_SIZE = 500;
+
     /** 特殊字符清洗规则，只保留 Unicode 字母和数字。 */
     private static final Pattern SPECIAL_CHARACTER_PATTERN = Pattern.compile("[^\\p{L}\\p{N}]+");
 
@@ -84,27 +87,50 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
      */
     @Override
     public synchronized int rebuildIndex() {
-        List<RepositoryEntity> repositories = repositoryMapper.selectList(
-                Wrappers.<RepositoryEntity>lambdaQuery()
-                        .select(RepositoryEntity::getId, RepositoryEntity::getReadme)
-                        .isNotNull(RepositoryEntity::getReadme));
-
-        Map<String, Map<Long, Integer>> termFrequencies = new HashMap<>();
-
+        // 按主键升序进行 keyset pagination，避免一次性把全部 README 正文加载到内存。
+        // 每个文档先统计自身词频，再追加到对应倒排链；由于主键递增，Posting 天然有序。
+        Map<String, List<Posting>> mutableIndex = new HashMap<>();
+        Long lastDocumentId = null;
         int indexedDocumentCount = 0;
-        for (RepositoryEntity repository : repositories) {
-            if (repository.getId() == null || !StringUtils.hasText(repository.getReadme())) {
-                continue;
+
+        while (true) {
+            var query = Wrappers.<RepositoryEntity>lambdaQuery()
+                    .select(RepositoryEntity::getId, RepositoryEntity::getReadme)
+                    .isNotNull(RepositoryEntity::getReadme);
+            if (lastDocumentId != null) {
+                query.gt(RepositoryEntity::getId, lastDocumentId);
             }
-            indexedDocumentCount++;
-            for (String term : tokenize(repository.getReadme())) {
-                termFrequencies
-                        .computeIfAbsent(term, ignored -> new HashMap<>())
-                        .merge(repository.getId(), 1, Integer::sum);
+
+            List<RepositoryEntity> batch = repositoryMapper.selectList(
+                    query.orderByAsc(RepositoryEntity::getId)
+                            .last("LIMIT " + REBUILD_BATCH_SIZE));
+            if (batch.isEmpty()) {
+                break;
+            }
+
+            for (RepositoryEntity repository : batch) {
+                Long documentId = repository.getId();
+                if (documentId == null) {
+                    throw new IllegalStateException("仓库记录缺少数据库主键，无法构建倒排索引");
+                }
+                lastDocumentId = documentId;
+                if (!StringUtils.hasText(repository.getReadme())) {
+                    continue;
+                }
+
+                Map<String, Integer> documentFrequencies = new HashMap<>();
+                for (String term : tokenize(repository.getReadme())) {
+                    documentFrequencies.merge(term, 1, Integer::sum);
+                }
+                documentFrequencies.forEach((term, frequency) ->
+                        mutableIndex.computeIfAbsent(term, ignored -> new ArrayList<>())
+                                .add(new Posting(documentId, frequency)));
+                indexedDocumentCount++;
             }
         }
 
-        Map<String, List<Posting>> newIndex = freezeIndex(termFrequencies);
+        Map<String, List<Posting>> newIndex = freezeIndex(mutableIndex);
+        // 先完整写入文件，成功后再原子发布内存快照；写入失败时旧快照继续可用。
         writeIndex(newIndex);
         inMemoryIndex = newIndex;
         return indexedDocumentCount;
@@ -214,21 +240,13 @@ public class RepositoryIndexServiceImpl implements RepositoryIndexService {
     }
 
     /**
-     * 将可变词频表转换为按文档 ID 排序的只读内存索引。
+     * 将按文档主键递增追加的倒排链包装为只读索引。
      *
-     * @param termFrequencies 词项到文档词频的映射
+     * @param index 词项到倒排记录列表的映射
      * @return 只读倒排索引
      */
-    private Map<String, List<Posting>> freezeIndex(Map<String, Map<Long, Integer>> termFrequencies) {
-        Map<String, List<Posting>> index = new HashMap<>(hashMapCapacity
-                (termFrequencies.size()));
-        termFrequencies.forEach((term, frequencies) -> {
-            List<Posting> postings = frequencies.entrySet().stream()
-                    .map(entry -> new Posting(entry.getKey(), entry.getValue()))
-                    .sorted(Comparator.comparingLong(Posting::documentId))
-                    .toList();
-            index.put(term, postings);
-        });
+    private Map<String, List<Posting>> freezeIndex(Map<String, List<Posting>> index) {
+        index.replaceAll((term, postings) -> Collections.unmodifiableList(postings));
         return Collections.unmodifiableMap(index);
     }
 
