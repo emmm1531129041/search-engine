@@ -32,7 +32,7 @@ class ReciprocalRankFusionTests {
         assertEquals(List.of(20L, 10L, 40L), result.stream()
                 .map(FusedSearchResult::documentId)
                 .toList());
-        assertEquals(1, result.get(0).keywordRank());
+        assertEquals(2, result.get(0).keywordRank());
         assertEquals(1, result.get(0).semanticRank());
         assertEquals(1, result.get(1).keywordRank());
         assertEquals(0, result.get(1).semanticRank());
