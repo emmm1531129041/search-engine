@@ -292,13 +292,14 @@ def search_for_java(
     request: Request,
     response: Response,
     q: str = Query(min_length=1, max_length=MAX_QUERY_LENGTH, description="Java 服务传入的搜索关键词"),
+    top_k: int = Query(default=100, ge=1, le=1_000, description="参与混合检索的语义候选数量"),
 ) -> list[SemanticSearchHit]:
-    """按照语义相关度返回数据库仓库主键和分数，并通过响应头暴露索引身份。"""
+    """按照语义相关度返回指定数量的候选，并通过响应头暴露索引身份。"""
     try:
         engine = get_search_engine(request)
         response.headers["X-Index-Corpus-Fingerprint"] = str(engine.metadata["corpus_fingerprint"])
         response.headers["X-Index-Model-Fingerprint"] = engine.model_fingerprint
-        search_response = engine.search(q, 1_000)
+        search_response = engine.search(q, top_k)
         return [
             SemanticSearchHit(id=result.repository_db_id, score=result.score)
             for result in search_response.results
