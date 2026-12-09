@@ -2,6 +2,7 @@ package com.searchengine.index;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -35,12 +36,24 @@ public class SemanticSearchClient {
                 .build();
     }
 
-    public List<SemanticSearchResult> search(String query) {
-        SemanticSearchResult[] response = restClient.get()
+    /**
+     * 查询 Python 语义服务，同时读取其当前索引身份响应头。
+     *
+     * @param query 搜索关键词
+     * @return 语义结果及其语料、模型指纹
+     */
+    public SemanticSearchResponse search(String query) {
+        ResponseEntity<SemanticSearchResult[]> response = restClient.get()
                 .uri(uriBuilder -> uriBuilder.path("/").queryParam("q", query).build())
                 .accept(MediaType.APPLICATION_JSON)
                 .retrieve()
-                .body(SemanticSearchResult[].class);
-        return response == null ? List.of() : Arrays.asList(response);
+                .toEntity(SemanticSearchResult[].class);
+
+        SemanticSearchResult[] body = response.getBody();
+        List<SemanticSearchResult> results = body == null ? List.of() : Arrays.asList(body);
+        return new SemanticSearchResponse(
+                results,
+                response.getHeaders().getFirst("X-Index-Corpus-Fingerprint"),
+                response.getHeaders().getFirst("X-Index-Model-Fingerprint"));
     }
 }
