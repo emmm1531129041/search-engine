@@ -4,8 +4,8 @@ spring:
   datasource:
     # 假定 MySQL 运行在本机默认端口 3306。
     url: jdbc:mysql://localhost:3306/search_engine?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai
-    username: root
-    password: 123456
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
 # Java HTTP 服务使用 8081，避免与本机 8080 的 Python 语义搜索服务冲突。
@@ -16,6 +16,8 @@ server:
 semantic:
   search:
     base-url: ${SEMANTIC_SEARCH_BASE_URL:http://localhost:8080}
+    connect-timeout: ${SEMANTIC_SEARCH_CONNECT_TIMEOUT:3s}
+    read-timeout: ${SEMANTIC_SEARCH_READ_TIMEOUT:30s}
 
 # MyBatis-Plus 的基础映射配置。
 mybatis-plus:
