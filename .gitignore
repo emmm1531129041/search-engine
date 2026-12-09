@@ -5,6 +5,8 @@ data/search-engine-processes.json
 data/logs/
 config/gitee-users.txt
 python/.venv/
+python/models/
+python/data/
 python/__pycache__/
 .mvn/wrapper/maven-wrapper.jar
 .idea/
