@@ -15,7 +15,7 @@ EMBEDDING_PIPELINE_VERSION = "sentence-transformers-encode-normalize-v1"
 # Java 端使用相同的 UTF-8 前缀和 big-endian 字段编码。
 CORPUS_FINGERPRINT_PREFIX = b"repository-readme-corpus-v1\\0"
 MODEL_FINGERPRINT_PREFIX = b"sentence-transformer-model-v1\\0"
-ASCII_WHITESPACE_PATTERN = re.compile(r"[ \\t\\n\\r\\f\\v]+")
+ASCII_WHITESPACE_PATTERN = re.compile(r"[ \t\n\r\f\v]+")
 
 
 def new_corpus_digest():
@@ -27,7 +27,7 @@ def new_corpus_digest():
 
 def normalize_readme(readme: str) -> str:
     """压缩 ASCII 空白字符；该规则与 Java 端的空文档判断保持一致。"""
-    return ASCII_WHITESPACE_PATTERN.sub(" ", readme).strip(" \\t\\n\\r\\f\\v")
+    return ASCII_WHITESPACE_PATTERN.sub(" ", readme).strip(" \t\n\r\f\v")
 
 
 def update_corpus_fingerprint(digest, repository_db_id: int, raw_readme: str) -> None:
