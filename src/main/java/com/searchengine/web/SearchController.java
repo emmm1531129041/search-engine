@@ -1,10 +1,12 @@
 package com.searchengine.web;
 
 import com.searchengine.index.IndexService;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -14,6 +16,9 @@ import java.util.List;
 @RestController
 @RequestMapping("/search")
 public class SearchController {
+
+    /** 与 Python 语义服务保持一致的最大查询长度。 */
+    private static final int MAX_QUERY_LENGTH = 512;
 
     /** 仓库索引搜索服务。 */
     private final IndexService indexService;
@@ -35,6 +40,11 @@ public class SearchController {
      */
     @GetMapping
     public List<RepositorySearchResponse> search(@RequestParam("query") String query) {
+        if (query.length() > MAX_QUERY_LENGTH) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "查询内容不能超过 " + MAX_QUERY_LENGTH + " 个字符");
+        }
         return indexService.search(query).stream()
                 .map(RepositorySearchResponse::from)
                 .toList();
